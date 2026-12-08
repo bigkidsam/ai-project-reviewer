@@ -6,6 +6,7 @@ from pathlib import Path
 import logging
 
 from .logging_config import setup_logging
+from .core.config import settings
 
 from .api.review import router as review_router
 from .api.upload import router as upload_router
@@ -18,6 +19,12 @@ from .db.session import init_db
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if settings.env.lower() == "production" and settings.secret_key in {
+        "",
+        "change-me",
+        "super-secret-key-change-me",
+    }:
+        raise RuntimeError("SECRET_KEY must be set to a strong random value in production.")
     # Initialize DB schema & migrate data
     init_db()
     logger.info("Database initialized.")
@@ -37,18 +44,16 @@ logger = logging.getLogger(__name__)
 logger.info("Application startup: configured structured logging")
 
 
-# CORS — allow Vite dev server and local clients during development
+# CORS — configured via CORS_ORIGINS env var; allow localhost regex in non-production
+_cors_regex = (
+    None
+    if settings.env.lower() == "production"
+    else r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000",
-    ],
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_origins=settings.cors_origins,
+    allow_origin_regex=_cors_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -58,9 +63,13 @@ app.add_middleware(
 @app.middleware("http")
 async def add_no_cache_headers(request, call_next):
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
+    path = request.url.path
+    if path.startswith(("/assets/", "/css/", "/js/")):
+        response.headers.setdefault("Cache-Control", "public, max-age=3600")
+    else:
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
     return response
 
 
