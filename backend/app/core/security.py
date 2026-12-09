@@ -1,9 +1,10 @@
 """Security utilities for password hashing and JWT token handling."""
 
+import base64
 import hashlib
 import hmac
 import json
-import base64
+import secrets
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -16,8 +17,8 @@ TOKEN_EXPIRE_MINUTES = settings.access_token_expire_minutes or 60 * 24  # 1 day 
 
 
 def hash_password(password: str) -> str:
-    """Hash password using PBKDF2 with SHA256."""
-    salt = hashlib.sha256(SECRET_KEY.encode("utf-8")).hexdigest()[:16]
+    """Hash password using PBKDF2 with SHA256 and a unique per-user random salt."""
+    salt = secrets.token_hex(16)
     derived = hashlib.pbkdf2_hmac(
         "sha256",
         password.encode("utf-8"),
