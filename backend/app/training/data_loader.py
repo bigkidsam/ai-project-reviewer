@@ -10,6 +10,14 @@ from ..db.models import ReviewRecord
 from ..db.session import SessionLocal
 
 
+_TEST_URL_PATTERNS = ("example.com", "github.com/example/", "github.com/org/", "local-bundle", "\\temp\\")
+
+
+def _is_test_stub_url(url: str) -> bool:
+    u = (url or "").lower()
+    return any(pat in u for pat in _TEST_URL_PATTERNS)
+
+
 def _quality_label(score: float) -> str:
     if score >= 85:
         return "excellent"
@@ -53,11 +61,19 @@ def load_review_results_from_db(db: Session | None = None) -> pd.DataFrame:
         rows: list[dict[str, Any]] = []
 
         for record in records:
+            repo_url = record.repo_url or ""
+            if db is None and _is_test_stub_url(repo_url):
+                continue
             metrics = record.metrics or {}
             row = _flatten_metrics(metrics)
             row["review_id"] = record.id
-            row["repo_url"] = record.repo_url or ""
-            row["label"] = _quality_label(row["quality_score"])
+            row["repo_url"] = repo_url
+            score_for_label = (
+                float(record.weighted_total)
+                if record.weighted_total is not None
+                else row["quality_score"]
+            )
+            row["label"] = str(metrics.get("verified_label") or _quality_label(score_for_label))
             row["findings_count"] = len(record.findings or [])
             row["issues_text_len"] = len(str(record.issues or ""))
             rows.append(row)
