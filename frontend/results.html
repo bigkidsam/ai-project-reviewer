@@ -41,187 +41,290 @@
 
       <!-- 1. Header -->
       <div class="section" data-animate>
-        <div class="flex-between">
+        <div class="flex-between" style="flex-wrap: wrap; gap: var(--space-3);">
           <div>
-            <h1 class="page-title gradient-text" id="repo-name">—</h1>
+            <h1 class="page-title" id="repo-name">—</h1>
             <p class="page-subtitle">
               <a id="repo-url-link" href="#" target="_blank">—</a>
               &nbsp;·&nbsp; Review ID: <code id="review-id"
                 style="font-family: var(--font-mono); font-size: var(--font-size-xs); color: var(--color-text-muted);">—</code>
+              <button class="btn btn-ghost btn-xs" id="copy-id-btn" title="Copy Review ID" style="padding: 2px 6px; font-size: 0.7rem;">Copy ID</button>
               &nbsp;·&nbsp; <span id="review-date">—</span>
             </p>
           </div>
-          <div style="display: flex; gap: var(--space-2);">
-            <button class="btn btn-ghost btn-sm" id="export-json-btn" title="Export JSON">📋 JSON</button>
+          <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+            <a href="/history.html" class="btn btn-ghost btn-sm">History</a>
+            <button class="btn btn-secondary btn-sm" id="export-md-btn" title="Copy Markdown report to clipboard">Copy Markdown</button>
+            <button class="btn btn-ghost btn-sm" id="export-json-btn" title="Download JSON">Export JSON</button>
           </div>
         </div>
       </div>
 
-      <!-- 2. Score Gauge + Scorecard -->
-      <div class="section" id="scorecard-section" data-animate>
-        <h2 class="section-title">📊 Scorecard</h2>
-        <div style="display: grid; grid-template-columns: 1fr 200px; gap: var(--space-5); align-items: start;">
-          <div>
-            <div class="grid-4" id="scorecard-grid"></div>
-            <div class="chart-container mt-4" style="max-width: 420px; margin: 0 auto;">
-              <canvas id="radar-chart" width="400" height="400"></canvas>
-            </div>
-          </div>
-          <div class="weighted-total" id="weighted-total-card">
-            <div class="weighted-total-label">Weighted Total</div>
-            <div class="score-gauge" id="score-gauge"></div>
-          </div>
-        </div>
+      <!-- Workbench Tabs -->
+      <div class="workbench-tabs" role="tablist" aria-label="Review Sections">
+        <button class="workbench-tab active" data-panel="overview" role="tab" aria-selected="true">Overview &amp; Scorecard</button>
+        <button class="workbench-tab" data-panel="genai" role="tab" aria-selected="false">
+          Generative AI &amp; ML
+        </button>
+        <button class="workbench-tab" data-panel="findings" role="tab" aria-selected="false">
+          Findings <span class="tab-count" id="tab-findings-count">0</span>
+        </button>
+        <button class="workbench-tab" data-panel="fixes" role="tab" aria-selected="false">
+          Fix Suggestions <span class="tab-count" id="tab-fixes-count">0</span>
+        </button>
+        <button class="workbench-tab" data-panel="files" role="tab" aria-selected="false">
+          Files &amp; Raw Logs <span class="tab-count" id="tab-files-count">0</span>
+        </button>
       </div>
 
-      <!-- 3. Metrics Summary -->
-      <div class="section" data-animate>
-        <h2 class="section-title">📈 Metrics</h2>
-        <div class="grid-6" id="metrics-grid"></div>
-      </div>
-
-      <!-- 4. Severity & Category Breakdown -->
-      <div class="grid-2 section" data-animate>
-        <div class="card">
-          <div class="card-header">
-            <h2>Severity Breakdown</h2>
-          </div>
-          <div class="card-body">
-            <div class="chart-container" style="max-height: 260px;">
-              <canvas id="severity-chart" width="260" height="260"></canvas>
-            </div>
-          </div>
-        </div>
-        <div class="card">
-          <div class="card-header">
-            <h2>Category Breakdown</h2>
-          </div>
-          <div class="card-body">
-            <div style="height: 200px;">
-              <canvas id="category-chart"></canvas>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 5. Repository Metadata -->
-      <div class="section" data-animate>
-        <div class="card">
-          <div class="card-header">
-            <h2>🔍 Repository Metadata</h2>
-          </div>
-          <div class="card-body">
-            <div class="info-grid" id="metadata-grid"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 6. AI Review Summary -->
-      <div class="section" data-animate>
-        <div class="card" style="overflow: visible;">
-          <div class="card-header">
-            <h2>🤖 AI Review Summary</h2>
-          </div>
-          <div class="card-body" style="padding: 0;">
-            <div class="terminal">
-              <div class="terminal-header">
-                <span class="terminal-dot terminal-dot-red"></span>
-                <span class="terminal-dot terminal-dot-yellow"></span>
-                <span class="terminal-dot terminal-dot-green"></span>
-                <span class="terminal-title">ai-review-output</span>
+      <!-- PANEL 1: Overview & Scorecard -->
+      <div class="workbench-panel active" id="panel-overview">
+        <!-- Score Gauge + Scorecard -->
+        <div class="section" id="scorecard-section">
+          <h2 class="section-title">Scorecard</h2>
+          <div class="scorecard-layout">
+            <div>
+              <div class="grid-4" id="scorecard-grid"></div>
+              <div class="chart-container mt-4" style="max-width: 420px; margin: 0 auto;">
+                <canvas id="radar-chart" width="400" height="400"></canvas>
               </div>
-              <div class="terminal-body" id="ai-review-text">No summary available.</div>
+            </div>
+            <div class="weighted-total" id="weighted-total-card">
+              <div class="weighted-total-label">Weighted Total</div>
+              <div class="score-gauge" id="score-gauge"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Metrics Summary -->
+        <div class="section">
+          <h2 class="section-title">Metrics</h2>
+          <div class="grid-6" id="metrics-grid"></div>
+        </div>
+
+        <!-- Severity & Category Breakdown -->
+        <div class="grid-2 section">
+          <div class="card">
+            <div class="card-header">
+              <h2>Severity Breakdown</h2>
+            </div>
+            <div class="card-body">
+              <div class="chart-container" style="max-height: 260px;">
+                <canvas id="severity-chart" width="260" height="260"></canvas>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2>Category Breakdown</h2>
+            </div>
+            <div class="card-body">
+              <div style="height: 200px;">
+                <canvas id="category-chart"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Repository Metadata -->
+        <div class="section">
+          <div class="card">
+            <div class="card-header">
+              <h2>Repository Metadata</h2>
+            </div>
+            <div class="card-body">
+              <div class="info-grid" id="metadata-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Review Summary -->
+        <div class="section">
+          <div class="card">
+            <div class="card-header">
+              <h2>AI Review Executive Summary</h2>
+              <button class="btn btn-ghost btn-sm" id="copy-summary-btn" type="button">Copy Summary</button>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="summary-prose" id="ai-review-text">No summary available.</div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 7. Analyzed Files -->
-      <div class="section" data-animate>
-        <div class="card">
-          <div class="card-header">
-            <h2>📄 Analyzed Files</h2>
-            <span class="filter-count" id="files-count"></span>
-          </div>
-          <div class="card-body">
-            <div id="analyzed-files-list"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 8. Findings Table -->
-      <div class="section" data-animate>
-        <div class="card">
-          <div class="card-header">
-            <h2>⚠️ Findings</h2>
-            <div class="filter-bar">
-              <select class="filter-select" id="filter-severity" aria-label="Filter by severity">
-                <option value="">All Severities</option>
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-              <select class="filter-select" id="filter-tool" aria-label="Filter by tool">
-                <option value="">All Tools</option>
-              </select>
-              <span class="filter-count" id="findings-count"></span>
+      <!-- PANEL 2: Generative AI & Local ML -->
+      <div class="workbench-panel" id="panel-genai">
+        <div class="grid-2 section">
+          <div class="card">
+            <div class="card-header">
+              <h2>Local ML Quality Classifier</h2>
+              <span class="badge badge-model_guided" id="ml-model-badge">RF + LogReg</span>
+            </div>
+            <div class="card-body">
+              <div style="display: flex; align-items: baseline; gap: var(--space-3); margin-bottom: var(--space-4);">
+                <span style="font-size: var(--font-size-xl); font-weight: 700; text-transform: uppercase;" id="ml-pred-label">—</span>
+                <span class="form-hint" id="ml-pred-confidence">Confidence: —</span>
+              </div>
+              <div id="ml-prob-bars" style="display: flex; flex-direction: column; gap: 10px;">
+                <div class="form-hint">Per-class probabilities will appear when generated by the local classifier.</div>
+              </div>
             </div>
           </div>
-          <div class="card-body">
-            <div class="table-wrap">
-              <table id="findings-table">
-                <thead>
-                  <tr>
-                    <th style="width: 80px;">Severity</th>
-                    <th style="width: 70px;">Tool</th>
-                    <th style="width: 180px;">Location</th>
-                    <th style="width: 80px;">Code</th>
-                    <th>Message</th>
-                  </tr>
-                </thead>
-                <tbody id="findings-tbody"></tbody>
-              </table>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Generative AI Engine</h2>
+              <span class="badge badge-tool" id="genai-engine-badge">—</span>
+            </div>
+            <div class="card-body">
+              <p class="form-hint" style="margin-bottom: var(--space-3);">
+                Grounded synthesis prioritizes local ML predictions and verified static findings before invoking local Ollama or cloud Gemini, eliminating ungrounded claims.
+              </p>
+              <div class="info-grid" id="genai-context-summary"></div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- 9. Fix Suggestions -->
-      <div class="section" data-animate>
-        <div class="card">
-          <div class="card-header">
-            <h2>🛠️ Fix Suggestions</h2>
-            <span class="filter-count" id="fixes-count"></span>
+        <div class="section">
+          <div class="card">
+            <div class="card-header">
+              <h2>Ask Generative AI About This Project</h2>
+              <div style="display: flex; align-items: center; gap: var(--space-2);">
+                <span class="badge badge-tool" id="qa-engine-badge">Grounded Q&amp;A</span>
+                <button type="button" class="btn btn-ghost btn-xs" id="qa-clear-btn">Clear Chat</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="preset-chips" style="margin-top: 0; margin-bottom: var(--space-3);" id="qa-prompt-chips">
+                <button type="button" class="preset-chip" data-prompt="Explain the top critical/high issues and how to fix them">Top Critical/High Fixes</button>
+                <button type="button" class="preset-chip" data-prompt="How can I improve the architecture and security score?">Improve Score &amp; Security</button>
+                <button type="button" class="preset-chip" data-prompt="What unit and integration tests should I write first for this project?">Testing Plan</button>
+                <button type="button" class="preset-chip" data-prompt="Summarize this project's strengths and weaknesses for a viva or technical interview">Viva / Interview Summary</button>
+              </div>
+              <div id="qa-chat-thread" class="chat-thread hidden"></div>
+              <form id="qa-form" class="form-row" style="gap: var(--space-2);">
+                <input type="text" id="qa-input" class="form-input" style="flex: 1;"
+                  placeholder="Ask a follow-up question grounded in this uploaded project…" required />
+                <button type="submit" class="btn btn-primary" id="qa-submit-btn">Send</button>
+              </form>
+            </div>
           </div>
-          <div class="card-body">
-            <div class="table-wrap">
-              <table id="fixes-table">
-                <thead>
-                  <tr>
-                    <th style="width: 100px;">Tier</th>
-                    <th style="width: 80px;">Confidence</th>
-                    <th style="width: 160px;">Location</th>
-                    <th>Problem</th>
-                    <th>Suggestion</th>
-                  </tr>
-                </thead>
-                <tbody id="fixes-tbody"></tbody>
-              </table>
+        </div>
+
+        <div class="section">
+          <div class="card">
+            <div class="card-header">
+              <h2>Generative AI Executive Review</h2>
+              <button class="btn btn-ghost btn-sm" id="copy-genai-btn" type="button">Copy Review</button>
+            </div>
+            <div class="card-body" style="padding: 0;">
+              <div class="summary-prose" id="genai-review-mirror">No summary available.</div>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 10. Raw Output (collapsible) -->
-      <div class="section" data-animate>
-        <div class="collapsible" id="raw-output-collapsible">
-          <div class="collapsible-header" id="raw-output-toggle">
-            <span>📜 Raw Analyzer Output</span>
-            <span class="collapsible-arrow">▼</span>
+      <!-- PANEL 3: Findings -->
+      <div class="workbench-panel" id="panel-findings">
+        <div class="section">
+          <div class="card">
+            <div class="card-header" style="flex-wrap: wrap; gap: var(--space-3);">
+              <h2>Findings</h2>
+              <div class="filter-bar" style="flex-wrap: wrap;">
+                <input type="text" class="filter-input" id="filter-search" placeholder="Search file, code, or message…" aria-label="Search findings" />
+                <select class="filter-select" id="filter-severity" aria-label="Filter by severity">
+                  <option value="">All Severities</option>
+                  <option value="critical">Critical</option>
+                  <option value="high">High</option>
+                  <option value="medium">Medium</option>
+                  <option value="low">Low</option>
+                </select>
+                <select class="filter-select" id="filter-tool" aria-label="Filter by tool">
+                  <option value="">All Tools</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" id="clear-filters-btn" type="button">Reset</button>
+                <span class="filter-count" id="findings-count"></span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="table-wrap">
+                <table id="findings-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 85px;">Severity</th>
+                      <th style="width: 80px;">Tool</th>
+                      <th style="width: 210px;">Location</th>
+                      <th style="width: 85px;">Code</th>
+                      <th>Message</th>
+                    </tr>
+                  </thead>
+                  <tbody id="findings-tbody"></tbody>
+                </table>
+              </div>
+              <div class="pagination-bar" id="findings-pagination"></div>
+            </div>
           </div>
-          <div class="collapsible-body">
-            <pre class="code-block" id="raw-output" style="max-height: 600px;"></pre>
+        </div>
+      </div>
+
+      <!-- PANEL 3: Fix Suggestions -->
+      <div class="workbench-panel" id="panel-fixes">
+        <div class="section">
+          <div class="card">
+            <div class="card-header" style="flex-wrap: wrap; gap: var(--space-3);">
+              <h2>Fix Suggestions</h2>
+              <div class="filter-bar">
+                <select class="filter-select" id="filter-fix-tier" aria-label="Filter by suggestion tier">
+                  <option value="">All Tiers</option>
+                  <option value="rule_based">Rule-Based</option>
+                  <option value="model_guided">Model-Guided</option>
+                </select>
+                <span class="filter-count" id="fixes-count"></span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="table-wrap">
+                <table id="fixes-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 110px;">Tier</th>
+                      <th style="width: 90px;">Confidence</th>
+                      <th style="width: 180px;">Location</th>
+                      <th>Problem</th>
+                      <th>Suggestion</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fixes-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANEL 4: Analyzed Files & Raw Output -->
+      <div class="workbench-panel" id="panel-files">
+        <div class="section">
+          <div class="card">
+            <div class="card-header">
+              <h2>Analyzed Files</h2>
+              <span class="filter-count" id="files-count"></span>
+            </div>
+            <div class="card-body">
+              <div id="analyzed-files-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="collapsible open" id="raw-output-collapsible">
+            <div class="collapsible-header" id="raw-output-toggle">
+              <span>Raw Analyzer Output</span>
+              <span class="collapsible-arrow">▼</span>
+            </div>
+            <div class="collapsible-body">
+              <pre class="code-block" id="raw-output" style="max-height: 600px;"></pre>
+            </div>
           </div>
         </div>
       </div>

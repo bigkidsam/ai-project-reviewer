@@ -1,6 +1,6 @@
 // Results page logic — charts, gauge, typewriter, export
 import { renderNav } from "./nav.js";
-import { getReview } from "./api.js";
+import { askReviewQuestion, getReview } from "./api.js";
 import { saveToHistory, saveFullReviewToStorage, getFullReviewFromStorage } from "./storage.js";
 import { renderRadarChart, renderDonutChart, renderBarChart, renderScoreGauge } from "./charts.js";
 import { initScrollAnimations, animateCounter } from "./scroll-animations.js";
@@ -91,6 +91,7 @@ function renderResults(data) {
     { name: "CategoryChart", fn: () => renderCategoryChart(data.metrics?.category_counts) },
     { name: "Metadata", fn: () => renderMetadata(data.repository_metadata) },
     { name: "AiReview", fn: () => renderAiReview(data.ai_review) },
+    { name: "GenAiPanel", fn: () => renderGenAiPanel(data) },
     { name: "AnalyzedFiles", fn: () => renderAnalyzedFiles(data.analyzed_files) },
     { name: "Findings", fn: () => renderFindings(data.findings) },
     { name: "Fixes", fn: () => renderFixes(data.fix_suggestions) },
@@ -249,7 +250,6 @@ function renderMetadata(meta) {
     if (item.value == null) continue;
     html += `
       <div class="info-item">
-        <span class="info-item-icon">📊</span>
         <span class="info-item-label">${item.label}</span>
         <span class="info-item-value">${item.value}</span>
       </div>
@@ -259,81 +259,292 @@ function renderMetadata(meta) {
   grid.innerHTML = html;
 }
 
-// ---- 7. AI Review (Typewriter) ----
+// ---- Workbench Tabs ----
+let tabsInitialized = false;
+function setupWorkbenchTabs() {
+  if (tabsInitialized) return;
+  tabsInitialized = true;
+  const tabs = document.querySelectorAll(".workbench-tab");
+  const panels = document.querySelectorAll(".workbench-panel");
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.panel;
+      tabs.forEach((t) => {
+        t.classList.remove("active");
+        t.setAttribute("aria-selected", "false");
+      });
+      panels.forEach((p) => p.classList.remove("active"));
+      tab.classList.add("active");
+      tab.setAttribute("aria-selected", "true");
+      document.getElementById(`panel-${target}`)?.classList.add("active");
+    });
+  });
+}
+
+// ---- 7. AI Review (Immediate, Scannable + Copy) ----
 function renderAiReview(text) {
   const el = document.getElementById("ai-review-text");
   const content = text || "No AI review summary available.";
+  el.textContent = content;
 
-  // Typewriter effect
-  el.textContent = "";
-  el.classList.add("typewriter-cursor");
-
-  let i = 0;
-  const speed = 8; // ms per character
-  const maxChars = 2000; // Don't animate very long texts
-  const shouldAnimate = content.length <= maxChars;
-
-  if (shouldAnimate) {
-    function type() {
-      if (i < content.length) {
-        el.textContent += content.charAt(i);
-        i++;
-        setTimeout(type, speed);
-      } else {
-        el.classList.remove("typewriter-cursor");
-      }
-    }
-
-    // Start after a short delay
-    setTimeout(type, 500);
-  } else {
-    el.textContent = content;
-    el.classList.remove("typewriter-cursor");
+  const copyBtn = document.getElementById("copy-summary-btn");
+  if (copyBtn && !copyBtn.dataset.bound) {
+    copyBtn.dataset.bound = "1";
+    copyBtn.addEventListener("click", () => {
+      navigator.clipboard.writeText(el.textContent || "").then(() => {
+        copyBtn.textContent = "Copied";
+        setTimeout(() => { copyBtn.textContent = "Copy Summary"; }, 1800);
+      });
+    });
   }
+}
+
+// ---- 7b. Generative AI & Local ML Panel ----
+function renderGenAiPanel(data) {
+  const m = data.metrics || {};
+  const labelEl = document.getElementById("ml-pred-label");
+  const confEl = document.getElementById("ml-pred-confidence");
+  const probsEl = document.getElementById("ml-prob-bars");
+  const engineBadge = document.getElementById("genai-engine-badge");
+  const ctxEl = document.getElementById("genai-context-summary");
+  const mirrorEl = document.getElementById("genai-review-mirror");
+  const copyBtn = document.getElementById("copy-genai-btn");
+
+  const pred = m.predicted_quality_label || "—";
+  if (labelEl) labelEl.textContent = pred;
+  if (confEl) {
+    confEl.textContent = m.model_confidence != null
+      ? `Confidence: ${(Number(m.model_confidence) * 100).toFixed(1)}%`
+      : "Confidence: —";
+  }
+  if (engineBadge) {
+    engineBadge.textContent = m.ai_engine || "Local Hybrid Synthesizer";
+  }
+  if (mirrorEl) {
+    mirrorEl.textContent = data.ai_review || "No AI review summary available.";
+  }
+  if (copyBtn && !copyBtn.dataset.bound) {
+    copyBtn.dataset.bound = "1";
+    copyBtn.addEventListener("click", () => {
+      navigator.clipboard.writeText(mirrorEl?.textContent || "").then(() => {
+        copyBtn.textContent = "Copied";
+        setTimeout(() => { copyBtn.textContent = "Copy Review"; }, 1800);
+      });
+    });
+  }
+
+  if (probsEl && m.model_probabilities && Object.keys(m.model_probabilities).length > 0) {
+    const order = ["excellent", "good", "moderate", "poor"];
+    const keys = order.filter((k) => k in m.model_probabilities);
+    const rest = Object.keys(m.model_probabilities).filter((k) => !order.includes(k));
+    probsEl.innerHTML = [...keys, ...rest].map((cls) => {
+      const pct = (Number(m.model_probabilities[cls]) * 100).toFixed(1);
+      return `
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: var(--font-size-xs); margin-bottom: 3px;">
+            <span style="text-transform: capitalize; font-weight: 600;">${escapeHtml(cls)}</span>
+            <span>${pct}%</span>
+          </div>
+          <div style="height: 6px; border-radius: 999px; background: var(--color-surface-hover); overflow: hidden;">
+            <div style="height: 100%; width: ${pct}%; background: var(--color-primary);"></div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  if (ctxEl) {
+    const sev = m.severity_counts || {};
+    ctxEl.innerHTML = [
+      { label: "Grounded Findings", value: m.total_findings ?? 0 },
+      { label: "Critical / High", value: `${sev.critical ?? 0} / ${sev.high ?? 0}` },
+      { label: "Files Inspected", value: m.total_files_analyzed ?? 0 },
+      { label: "Fix Suggestions", value: (data.fix_suggestions || []).length },
+    ].map((item) => `
+      <div class="info-item">
+        <span class="info-item-label">${item.label}</span>
+        <span class="info-item-value">${item.value}</span>
+      </div>
+    `).join("");
+  }
+
+  setupQaAssistant(data.review_id);
+}
+
+let qaMessages = [];
+
+function formatAiMessageHtml(text) {
+  const parts = String(text || "").split(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g);
+  let html = "";
+  for (let i = 0; i < parts.length; i += 3) {
+    const prose = parts[i] || "";
+    if (prose) html += `<span>${escapeHtml(prose)}</span>`;
+    if (i + 2 < parts.length) {
+      const code = parts[i + 2] || "";
+      html += `
+        <div style="position: relative; margin: 8px 0;">
+          <pre class="code-block" style="margin: 0; padding: 10px; font-size: 0.72rem; overflow-x: auto;"><code>${escapeHtml(code)}</code></pre>
+          <button type="button" class="copy-btn chat-copy-code" data-code="${escapeHtml(code)}" style="position: absolute; top: 6px; right: 6px;">Copy</button>
+        </div>
+      `;
+    }
+  }
+  return html;
+}
+
+function renderQaThread() {
+  const thread = document.getElementById("qa-chat-thread");
+  if (!thread) return;
+  if (qaMessages.length === 0) {
+    thread.classList.add("hidden");
+    thread.innerHTML = "";
+    return;
+  }
+  thread.classList.remove("hidden");
+  thread.innerHTML = qaMessages.map((msg) => {
+    if (msg.role === "user") {
+      return `<div class="chat-msg chat-msg-user">${escapeHtml(msg.content)}</div>`;
+    }
+    const meta = msg.meta ? `<div class="chat-msg-meta">${escapeHtml(msg.meta)}</div>` : "";
+    return `<div class="chat-msg chat-msg-ai">${formatAiMessageHtml(msg.content)}${meta}</div>`;
+  }).join("");
+
+  thread.querySelectorAll(".chat-copy-code").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      navigator.clipboard.writeText(btn.dataset.code || "").then(() => {
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+      });
+    });
+  });
+  thread.scrollTop = thread.scrollHeight;
+}
+
+function setupQaAssistant(reviewId) {
+  const form = document.getElementById("qa-form");
+  const input = document.getElementById("qa-input");
+  const submitBtn = document.getElementById("qa-submit-btn");
+  const clearBtn = document.getElementById("qa-clear-btn");
+  const badge = document.getElementById("qa-engine-badge");
+  if (!form || !input || form.dataset.bound) return;
+  form.dataset.bound = "1";
+
+  async function runQuery(question) {
+    const q = (question || "").trim();
+    if (!q || !reviewId) return;
+    qaMessages.push({ role: "user", content: q });
+    input.value = "";
+    renderQaThread();
+
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Thinking…"; }
+    try {
+      const historyToSend = qaMessages.map(({ role, content }) => ({ role, content }));
+      const res = await askReviewQuestion(reviewId, q, historyToSend);
+      if (badge && res.engine) badge.textContent = res.engine;
+      const notes = (res.verification_notes || []).join(" · ");
+      const meta = [res.engine, res.verified === false ? "Check references" : "Grounded", notes].filter(Boolean).join(" · ");
+      qaMessages.push({ role: "assistant", content: res.answer || "No response generated.", meta });
+    } catch (err) {
+      qaMessages.push({ role: "assistant", content: `Error: ${err.message || "Failed to generate answer."}` });
+    } finally {
+      renderQaThread();
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Send"; }
+    }
+  }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    runQuery(input.value);
+  });
+
+  if (clearBtn) {
+    clearBtn.addEventListener("click", () => {
+      qaMessages = [];
+      renderQaThread();
+    });
+  }
+
+  document.querySelectorAll("#qa-prompt-chips .preset-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      runQuery(chip.dataset.prompt || "");
+    });
+  });
 }
 
 // ---- 8. Analyzed Files ----
 function renderAnalyzedFiles(files) {
   const container = document.getElementById("analyzed-files-list");
   const countEl = document.getElementById("files-count");
+  const tabCountEl = document.getElementById("tab-files-count");
+  const list = files || [];
 
-  if (!files || files.length === 0) {
+  if (tabCountEl) tabCountEl.textContent = String(list.length);
+  if (countEl) countEl.textContent = `${list.length} files`;
+
+  if (list.length === 0) {
     container.innerHTML = '<div class="empty-state"><p>No files analyzed.</p></div>';
     return;
   }
 
-  countEl.textContent = `${files.length} files`;
-  container.innerHTML = files
-    .map((f) => `<div class="info-item" style="margin-bottom: 4px;"><span>📄</span> ${escapeHtml(f)}</div>`)
+  container.innerHTML = list
+    .map((f) => `<div class="info-item" style="margin-bottom: 4px; font-family: var(--font-mono); font-size: var(--font-size-xs);">${escapeHtml(f)}</div>`)
     .join("");
 }
 
-// ---- 9. Findings Table ----
+// ---- 9. Findings Table (Search, Filter, Pagination, Copy Location) ----
 let allFindings = [];
+let findingsPage = 1;
+const FINDINGS_PER_PAGE = 50;
 
 function renderFindings(findings) {
   allFindings = findings || [];
-  const countEl = document.getElementById("findings-count");
-  if (countEl) countEl.textContent = `${allFindings.length} total`;
+  findingsPage = 1;
+  setupWorkbenchTabs();
 
-  // Populate tool filter
+  const countEl = document.getElementById("findings-count");
+  const tabCountEl = document.getElementById("tab-findings-count");
+  if (countEl) countEl.textContent = `${allFindings.length} total`;
+  if (tabCountEl) tabCountEl.textContent = String(allFindings.length);
+
+  // Populate tool filter cleanly without duplicates on re-render
   const tools = [...new Set(allFindings.map((f) => f.tool).filter(Boolean))];
   const toolSelect = document.getElementById("filter-tool");
   if (toolSelect) {
+    toolSelect.innerHTML = '<option value="">All Tools</option>';
     tools.forEach((tool) => {
       const opt = document.createElement("option");
       opt.value = tool;
       opt.textContent = tool;
       toolSelect.appendChild(opt);
     });
-    toolSelect.removeEventListener("change", applyFindingFilters);
-    toolSelect.addEventListener("change", applyFindingFilters);
+    if (!toolSelect.dataset.bound) {
+      toolSelect.dataset.bound = "1";
+      toolSelect.addEventListener("change", () => { findingsPage = 1; applyFindingFilters(); });
+    }
   }
 
   const sevFilter = document.getElementById("filter-severity");
-  if (sevFilter) {
-    sevFilter.removeEventListener("change", applyFindingFilters);
-    sevFilter.addEventListener("change", applyFindingFilters);
+  if (sevFilter && !sevFilter.dataset.bound) {
+    sevFilter.dataset.bound = "1";
+    sevFilter.addEventListener("change", () => { findingsPage = 1; applyFindingFilters(); });
+  }
+
+  const searchInput = document.getElementById("filter-search");
+  if (searchInput && !searchInput.dataset.bound) {
+    searchInput.dataset.bound = "1";
+    searchInput.addEventListener("input", () => { findingsPage = 1; applyFindingFilters(); });
+  }
+
+  const resetBtn = document.getElementById("clear-filters-btn");
+  if (resetBtn && !resetBtn.dataset.bound) {
+    resetBtn.dataset.bound = "1";
+    resetBtn.addEventListener("click", () => {
+      if (sevFilter) sevFilter.value = "";
+      if (toolSelect) toolSelect.value = "";
+      if (searchInput) searchInput.value = "";
+      findingsPage = 1;
+      applyFindingFilters();
+    });
   }
 
   applyFindingFilters();
@@ -342,62 +553,123 @@ function renderFindings(findings) {
 function applyFindingFilters() {
   const sevFilter = document.getElementById("filter-severity")?.value || "";
   const toolFilter = document.getElementById("filter-tool")?.value || "";
+  const query = (document.getElementById("filter-search")?.value || "").trim().toLowerCase();
 
   let filtered = allFindings;
-  if (sevFilter) {
-    filtered = filtered.filter((f) => f.severity === sevFilter);
-  }
-  if (toolFilter) {
-    filtered = filtered.filter((f) => f.tool === toolFilter);
+  if (sevFilter) filtered = filtered.filter((f) => f.severity === sevFilter);
+  if (toolFilter) filtered = filtered.filter((f) => f.tool === toolFilter);
+  if (query) {
+    filtered = filtered.filter((f) =>
+      `${f.file || ""} ${f.code || ""} ${f.message || ""}`.toLowerCase().includes(query)
+    );
   }
 
   const countEl = document.getElementById("findings-count");
   if (countEl) countEl.textContent = `${filtered.length} of ${allFindings.length}`;
 
   const tbody = document.getElementById("findings-tbody");
+  const pagEl = document.getElementById("findings-pagination");
   if (!tbody) return;
 
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--color-text-muted);">No findings match the filter.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--color-text-muted);">No findings match the active filters.</td></tr>';
+    if (pagEl) pagEl.innerHTML = "";
+    return;
+  }
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / FINDINGS_PER_PAGE));
+  if (findingsPage > totalPages) findingsPage = totalPages;
+  const start = (findingsPage - 1) * FINDINGS_PER_PAGE;
+  const pageItems = filtered.slice(start, start + FINDINGS_PER_PAGE);
+
+  tbody.innerHTML = pageItems
+    .map((f) => {
+      const loc = `${f.file || "—"}:${f.line ?? ""}${f.column ? ":" + f.column : ""}`;
+      return `
+        <tr>
+          <td><span class="badge ${severityClass(f.severity)}">${escapeHtml(f.severity || "low")}</span></td>
+          <td><span class="badge badge-tool">${escapeHtml(f.tool || "—")}</span></td>
+          <td style="font-family: var(--font-mono); font-size: var(--font-size-xs);">
+            <button type="button" class="btn btn-ghost btn-xs copy-loc-btn" data-loc="${escapeHtml(loc)}" title="Copy location" style="padding: 2px 6px; font-family: var(--font-mono); font-size: 0.72rem; text-align: left;">${escapeHtml(loc)}</button>
+          </td>
+          <td><code style="font-family: var(--font-mono); font-size: var(--font-size-xs);">${escapeHtml(f.code || "—")}</code></td>
+          <td>${escapeHtml(f.message || "—")}</td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  tbody.querySelectorAll(".copy-loc-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const loc = btn.dataset.loc || "";
+      navigator.clipboard.writeText(loc).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = orig; }, 1200);
+      });
+    });
+  });
+
+  if (pagEl) {
+    if (totalPages <= 1) {
+      pagEl.innerHTML = `<span>Showing ${filtered.length} finding${filtered.length === 1 ? "" : "s"}</span>`;
+    } else {
+      pagEl.innerHTML = `
+        <span>Showing ${start + 1}–${Math.min(start + FINDINGS_PER_PAGE, filtered.length)} of ${filtered.length}</span>
+        <div style="display: flex; gap: var(--space-2);">
+          <button type="button" class="btn btn-ghost btn-xs" id="findings-prev-btn" ${findingsPage <= 1 ? "disabled" : ""}>Previous</button>
+          <span>Page ${findingsPage} / ${totalPages}</span>
+          <button type="button" class="btn btn-ghost btn-xs" id="findings-next-btn" ${findingsPage >= totalPages ? "disabled" : ""}>Next</button>
+        </div>
+      `;
+      document.getElementById("findings-prev-btn")?.addEventListener("click", () => {
+        if (findingsPage > 1) { findingsPage--; applyFindingFilters(); }
+      });
+      document.getElementById("findings-next-btn")?.addEventListener("click", () => {
+        if (findingsPage < totalPages) { findingsPage++; applyFindingFilters(); }
+      });
+    }
+  }
+}
+
+// ---- 10. Fix Suggestions ----
+let allFixes = [];
+
+function renderFixes(fixes) {
+  allFixes = fixes || [];
+  const tabCountEl = document.getElementById("tab-fixes-count");
+  if (tabCountEl) tabCountEl.textContent = String(allFixes.length);
+
+  const tierSelect = document.getElementById("filter-fix-tier");
+  if (tierSelect && !tierSelect.dataset.bound) {
+    tierSelect.dataset.bound = "1";
+    tierSelect.addEventListener("change", applyFixFilter);
+  }
+  applyFixFilter();
+}
+
+function applyFixFilter() {
+  const tbody = document.getElementById("fixes-tbody");
+  const countEl = document.getElementById("fixes-count");
+  const tier = document.getElementById("filter-fix-tier")?.value || "";
+  const filtered = tier ? allFixes.filter((s) => s.tier === tier) : allFixes;
+
+  if (countEl) countEl.textContent = `${filtered.length} of ${allFixes.length} suggestions`;
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--color-text-muted);">No fix suggestions match this filter.</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtered
-    .map(
-      (f) => `
-    <tr>
-      <td><span class="badge ${severityClass(f.severity)}">${f.severity}</span></td>
-      <td><span class="badge badge-tool">${escapeHtml(f.tool || "—")}</span></td>
-      <td style="font-family: var(--font-mono); font-size: var(--font-size-xs);">${escapeHtml(f.file || "—")}:${f.line ?? ""}${f.column ? ":" + f.column : ""}</td>
-      <td><code style="font-family: var(--font-mono); font-size: var(--font-size-xs);">${escapeHtml(f.code || "—")}</code></td>
-      <td>${escapeHtml(f.message || "—")}</td>
-    </tr>
-  `
-    )
-    .join("");
-}
-
-// ---- 10. Fix Suggestions ----
-function renderFixes(fixes) {
-  const tbody = document.getElementById("fixes-tbody");
-  const countEl = document.getElementById("fixes-count");
-
-  if (!fixes || fixes.length === 0) {
-    countEl.textContent = "0 suggestions";
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; color: var(--color-text-muted);">No fix suggestions.</td></tr>';
-    return;
-  }
-
-  countEl.textContent = `${fixes.length} suggestions`;
-
-  tbody.innerHTML = fixes
-    .map((s, idx) => {
+    .map((s) => {
+      const origIdx = allFixes.indexOf(s);
       const tierClass = s.tier === "rule_based" ? "badge-rule_based" : "badge-model_guided";
       const tierLabel = s.tier === "rule_based" ? "Rule-Based" : "Model-Guided";
       const suggestion = s.suggested_code
         ? `<div style="position: relative;">
             <code class="code-block" style="display: block; margin-top: 4px; padding: 8px; max-height: 100px; font-size: 0.7rem;">${escapeHtml(s.suggested_code)}</code>
-            <button class="copy-btn" onclick="copyCode(this, '${idx}')" style="position: absolute; top: 8px; right: 8px;">Copy</button>
+            <button class="copy-btn" onclick="copyCode(this, '${origIdx}')" style="position: absolute; top: 8px; right: 8px;">Copy</button>
            </div>`
         : "";
       const explanation = s.explanation
@@ -420,24 +692,71 @@ function renderFixes(fixes) {
 // ---- 11. Raw Output ----
 function renderRawOutput(issues) {
   document.getElementById("raw-output").textContent = issues || "No raw output available.";
-
-  document.getElementById("raw-output-toggle").addEventListener("click", () => {
-    document.getElementById("raw-output-collapsible").classList.toggle("open");
-  });
+  const toggle = document.getElementById("raw-output-toggle");
+  if (toggle && !toggle.dataset.bound) {
+    toggle.dataset.bound = "1";
+    toggle.addEventListener("click", () => {
+      document.getElementById("raw-output-collapsible").classList.toggle("open");
+    });
+  }
 }
 
-// ---- 12. Export ----
+// ---- 12. Export & Copy Actions ----
 function setupExport() {
-  document.getElementById("export-json-btn").addEventListener("click", () => {
-    if (!fullReviewData) return;
-    const blob = new Blob([JSON.stringify(fullReviewData, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `review-${fullReviewData.review_id || "export"}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  });
+  const jsonBtn = document.getElementById("export-json-btn");
+  if (jsonBtn && !jsonBtn.dataset.bound) {
+    jsonBtn.dataset.bound = "1";
+    jsonBtn.addEventListener("click", () => {
+      if (!fullReviewData) return;
+      const blob = new Blob([JSON.stringify(fullReviewData, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `review-${fullReviewData.review_id || "export"}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+  }
+
+  const copyIdBtn = document.getElementById("copy-id-btn");
+  if (copyIdBtn && !copyIdBtn.dataset.bound) {
+    copyIdBtn.dataset.bound = "1";
+    copyIdBtn.addEventListener("click", () => {
+      if (!fullReviewData?.review_id) return;
+      navigator.clipboard.writeText(fullReviewData.review_id).then(() => {
+        copyIdBtn.textContent = "Copied";
+        setTimeout(() => { copyIdBtn.textContent = "Copy ID"; }, 1500);
+      });
+    });
+  }
+
+  const mdBtn = document.getElementById("export-md-btn");
+  if (mdBtn && !mdBtn.dataset.bound) {
+    mdBtn.dataset.bound = "1";
+    mdBtn.addEventListener("click", () => {
+      if (!fullReviewData) return;
+      const m = fullReviewData.metrics || {};
+      const sc = fullReviewData.scorecard || {};
+      const top = (fullReviewData.findings || []).slice(0, 10)
+        .map((f) => `- **[${(f.severity || "low").toUpperCase()}]** \`${f.file || "?"}:${f.line ?? ""}\` (${f.code || f.tool || "rule"}): ${f.message || ""}`)
+        .join("\n");
+      const md = [
+        `## AI Project Reviewer Report — ${fullReviewData.repository_metadata?.name || fullReviewData.repo_url}`,
+        `- **Score:** ${sc.weighted_total ?? m.quality_score ?? "—"}/100 | **Findings:** ${m.total_findings ?? 0} | **Files:** ${m.total_files_analyzed ?? 0}`,
+        `- **Review ID:** \`${fullReviewData.review_id}\``,
+        "",
+        "### Top Findings",
+        top || "_No findings._",
+        "",
+        "### Executive Summary",
+        fullReviewData.ai_review || "_No summary._",
+      ].join("\n");
+      navigator.clipboard.writeText(md).then(() => {
+        mdBtn.textContent = "Copied Markdown";
+        setTimeout(() => { mdBtn.textContent = "Copy Markdown"; }, 1800);
+      });
+    });
+  }
 }
 
 // Global copy function for fix suggestions

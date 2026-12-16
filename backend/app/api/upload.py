@@ -14,7 +14,12 @@ def _is_within_directory(directory: Path, target: Path) -> bool:
         return False
 
 
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
+MAX_EXTRACTED_BYTES = 50 * 1024 * 1024  # 50 MB
+
+
 def _safe_extract_zip(z: zipfile.ZipFile, path: Path) -> None:
+    total_bytes = 0
     for member in z.infolist():
         member_path = path / member.filename
         if not _is_within_directory(path, member_path):
@@ -22,12 +27,16 @@ def _safe_extract_zip(z: zipfile.ZipFile, path: Path) -> None:
         if member.is_dir():
             member_path.mkdir(parents=True, exist_ok=True)
             continue
+        total_bytes += member.file_size
+        if total_bytes > MAX_EXTRACTED_BYTES:
+            raise ValueError("Extracted archive exceeds maximum allowed size (50 MB)")
         member_path.parent.mkdir(parents=True, exist_ok=True)
         with z.open(member) as src, open(member_path, "wb") as dst:
             shutil.copyfileobj(src, dst)
 
 
 def _safe_extract_tar(t: tarfile.TarFile, path: Path) -> None:
+    total_bytes = 0
     for member in t.getmembers():
         member_path = path / member.name
         if not _is_within_directory(path, member_path):
@@ -37,6 +46,9 @@ def _safe_extract_tar(t: tarfile.TarFile, path: Path) -> None:
             continue
         # Skip other special members (symlinks, devices)
         if member.isreg():
+            total_bytes += member.size
+            if total_bytes > MAX_EXTRACTED_BYTES:
+                raise ValueError("Extracted archive exceeds maximum allowed size (50 MB)")
             member_path.parent.mkdir(parents=True, exist_ok=True)
             f = t.extractfile(member)
             if f is None:
@@ -64,8 +76,14 @@ def upload_repo(
     try:
         with TemporaryDirectory() as tmpdir:
             tmpdir_path = Path(tmpdir)
-            upload_path = tmpdir_path / (file.filename or "upload.bin")
-            upload_path.write_bytes(file.file.read())
+            raw_bytes = file.file.read(MAX_UPLOAD_BYTES + 1)
+            if len(raw_bytes) > MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Uploaded file exceeds maximum allowed size (25 MB).",
+                )
+            upload_path = tmpdir_path / Path(file.filename or "upload.bin").name
+            upload_path.write_bytes(raw_bytes)
 
             extract_dir = tmpdir_path / "repo"
             extract_dir.mkdir()
@@ -87,6 +105,8 @@ def upload_repo(
             stored = save_review_result(review, db=db)
             return ReviewResponse(**stored)
 
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -477,6 +477,42 @@ def _analyze_js_ts_rules(file_content: str, file_path: str) -> dict[str, object]
     }
 
 
+_POLYGLOT_RULES = [
+    (
+        re.compile(r"\b(strcpy|strcat|sprintf|vsprintf|gets)\s*\("),
+        "SEC-UNSAFE-FUNC",
+        "unsafe-c-function",
+        "Unsafe C/C++ buffer function; use bounded alternatives (strncpy, snprintf, fgets).",
+        "critical",
+        "security",
+    ),
+    (
+        re.compile(r"\b(system|popen)\s*\(|Runtime\.getRuntime\(\)\.exec\s*\("),
+        "SEC-CMD-EXEC",
+        "command-injection",
+        "Potential OS command execution risk; validate inputs or use safe APIs.",
+        "critical",
+        "security",
+    ),
+    (
+        re.compile(r"(?:SELECT|INSERT|UPDATE|DELETE)\b.*(?:\+|%\s*s|\$\{)", re.IGNORECASE),
+        "SEC-SQL-CONCAT",
+        "sql-string-concat",
+        "Possible SQL query built via string concatenation; use parameterized queries.",
+        "high",
+        "security",
+    ),
+    (
+        re.compile(r"catch\s*\([^)]*\)\s*\{\s*\}"),
+        "BUG-EMPTY-CATCH",
+        "empty-catch-block",
+        "Empty catch block swallows exceptions silently.",
+        "medium",
+        "bug_risk",
+    ),
+]
+
+
 def _analyze_generic_rules(file_content: str, file_path: str) -> dict[str, object]:
     findings = []
     lines = file_content.splitlines()
@@ -494,7 +530,7 @@ def _analyze_generic_rules(file_content: str, file_path: str) -> dict[str, objec
                 "tool": "polyglot-analyzer",
                 "category": "maintainability",
             })
-        if re.search(r"(?:api[_-]?key|secret|private[_-]?key)\s*[:=]\s*['\"][A-Za-z0-9_\-]{8,}['\"]", line, re.IGNORECASE):
+        if re.search(r"(?:api[_-]?key|secret|private[_-]?key|password)\s*[:=]\s*['\"][A-Za-z0-9_\-]{6,}['\"]", line, re.IGNORECASE):
             findings.append({
                 "file": file_path,
                 "line": line_idx,
@@ -506,6 +542,19 @@ def _analyze_generic_rules(file_content: str, file_path: str) -> dict[str, objec
                 "tool": "polyglot-analyzer",
                 "category": "security",
             })
+        for pattern, code_id, symbol, msg, sev, cat in _POLYGLOT_RULES:
+            if pattern.search(line):
+                findings.append({
+                    "file": file_path,
+                    "line": line_idx,
+                    "column": 1,
+                    "code": code_id,
+                    "symbol": symbol,
+                    "message": msg,
+                    "severity": sev,
+                    "tool": "polyglot-analyzer",
+                    "category": cat,
+                })
 
     issues = "\n".join(f"{f['file']}:{f['line']} [{f['symbol']}] {f['message']}" for f in findings) or "No issues found."
     return {

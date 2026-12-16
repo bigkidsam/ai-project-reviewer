@@ -3,11 +3,13 @@ from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
 from fastapi import Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..db.session import get_db
 from ..models.review import ReviewRequest
 from ..models.review import ReviewResponse
+from ..services.code_review.ai_reviewer import ask_about_review
 from ..services.code_review.reviewer import run_repository_review
 from ..services.review_store import delete_review_result
 from ..services.review_store import get_review_result
@@ -32,6 +34,36 @@ def review_repository(
 
     stored_review = save_review_result(review, db=db)
     return ReviewResponse(**stored_review)
+
+
+class ChatMessage(BaseModel):
+    role: str = Field(..., min_length=1, max_length=20)
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
+class AskReviewRequest(BaseModel):
+    question: str | None = Field(default=None, max_length=1000)
+    messages: list[ChatMessage] | None = Field(default=None)
+
+
+@router.post("/review/{review_id}/ask")
+def ask_review_assistant(
+    review_id: str,
+    payload: AskReviewRequest,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    review = get_review_result(review_id, db=db)
+    if review is None:
+        raise HTTPException(status_code=404, detail="Review not found")
+
+    msgs = [m.model_dump() for m in (payload.messages or [])]
+    q = (payload.question or "").strip()
+    if not q and msgs:
+        q = msgs[-1]["content"].strip()
+    if len(q) < 2:
+        raise HTTPException(status_code=422, detail="Question must be at least 2 characters")
+
+    return ask_about_review(review, q, messages=msgs)
 
 
 @router.get("/reviews")

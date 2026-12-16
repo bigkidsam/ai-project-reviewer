@@ -68,9 +68,27 @@ if (dropZone) {
 
 function showFileName(name) {
   if (fileNameDisplay) {
-    fileNameDisplay.textContent = `📎 ${name}`;
+    fileNameDisplay.textContent = `Selected: ${name}`;
   }
 }
+
+// ---- Preset Budget Chips ----
+document.querySelectorAll(".preset-chips").forEach((group) => {
+  const targetInput = document.getElementById(group.dataset.target);
+  const chips = group.querySelectorAll(".preset-chip");
+  chips.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      if (targetInput) targetInput.value = chip.dataset.val;
+      chips.forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+    });
+  });
+  if (targetInput) {
+    targetInput.addEventListener("input", () => {
+      chips.forEach((c) => c.classList.toggle("active", c.dataset.val === targetInput.value));
+    });
+  }
+});
 
 // ---- Status Helpers ----
 function showLoading(message) {
@@ -98,26 +116,40 @@ function onSuccess(data) {
   window.location.href = `/results.html?id=${encodeURIComponent(data.review_id)}`;
 }
 
-// ---- Progress Animation ----
+// ---- Progress Animation & Elapsed Timer ----
 let progressInterval = null;
+let timerInterval = null;
 
 function startProgressAnimation() {
   const steps = document.querySelectorAll(".progress-step");
+  const timerEl = document.getElementById("elapsed-timer");
+  const startedAt = performance.now();
   let current = 0;
 
+  if (timerInterval) clearInterval(timerInterval);
+  if (timerEl) {
+    timerEl.textContent = "Elapsed: 0.0s";
+    timerInterval = setInterval(() => {
+      const sec = ((performance.now() - startedAt) / 1000).toFixed(1);
+      timerEl.textContent = `Elapsed: ${sec}s`;
+    }, 100);
+  }
+
   // Reset all steps
-  steps.forEach((s) => {
+  steps.forEach((s, idx) => {
     s.classList.remove("active", "done");
+    const icon = s.querySelector(".progress-step-icon");
+    if (icon) icon.textContent = String(idx + 1);
   });
   if (steps[0]) steps[0].classList.add("active");
 
-  const timings = [3000, 8000, 4000]; // how long each step shows before advancing
+  const timings = [3000, 8000, 4000];
 
   function advance() {
     if (current < steps.length - 1) {
       steps[current].classList.remove("active");
       steps[current].classList.add("done");
-      steps[current].querySelector(".progress-step-icon").textContent = "✅";
+      steps[current].querySelector(".progress-step-icon").textContent = "✓";
       current++;
       steps[current].classList.add("active");
     }
@@ -140,6 +172,10 @@ function stopProgressAnimation() {
   if (progressInterval) {
     clearTimeout(progressInterval);
     progressInterval = null;
+  }
+  if (timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
   }
 }
 
@@ -180,6 +216,10 @@ uploadForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const file = fileInput.files[0];
   if (!file) return;
+  if (file.size > 25 * 1024 * 1024) {
+    showError("Archive exceeds the 25 MB maximum upload limit.");
+    return;
+  }
 
   const maxFiles = document.getElementById("upload-max-files").value;
 

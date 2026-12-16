@@ -1,10 +1,11 @@
 // API client for all backend calls
-// Automatically connects to FastAPI on http://127.0.0.1:8000
+// Uses same-origin in production (and when served by FastAPI on :8000),
+// and targets :8000 when running under Vite dev server on :5173.
 const API_BASE =
   typeof window !== "undefined"
-    ? window.location.port === "8000"
-      ? ""
-      : `${window.location.protocol}//${window.location.hostname}:8000`
+    ? window.location.port === "5173"
+      ? `${window.location.protocol}//${window.location.hostname}:8000`
+      : ""
     : "http://127.0.0.1:8000";
 
 
@@ -54,7 +55,7 @@ export async function postReview(repoUrl, maxFiles) {
     });
   } catch (netErr) {
     throw new Error(
-      "Cannot connect to the backend server. Please make sure the backend is running on http://127.0.0.1:8000."
+      "Cannot connect to the backend server. Please check that the server is running and reachable."
     );
   }
 
@@ -83,8 +84,33 @@ export async function uploadReview(file, maxFiles) {
     });
   } catch (netErr) {
     throw new Error(
-      "Cannot connect to the backend server. Please make sure the backend is running on http://127.0.0.1:8000."
+      "Cannot connect to the backend server. Please check that the server is running and reachable."
     );
+  }
+
+  if (!resp.ok) {
+    throw await handleResponseError(resp);
+  }
+  return resp.json();
+}
+
+
+/**
+ * Ask a grounded technical follow-up question about a stored review.
+ * @param {string} reviewId
+ * @param {string} question
+ * @returns {Promise<{answer: string, engine: string}>}
+ */
+export async function askReviewQuestion(reviewId, question, messages = []) {
+  let resp;
+  try {
+    resp = await fetch(`${API_BASE}/review/${encodeURIComponent(reviewId)}/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, messages }),
+    });
+  } catch (netErr) {
+    throw new Error("Cannot connect to the backend server.");
   }
 
   if (!resp.ok) {
@@ -106,7 +132,7 @@ export async function getReview(reviewId) {
     );
   } catch (netErr) {
     throw new Error(
-      "Cannot connect to the backend server. Please make sure the backend is running on http://127.0.0.1:8000."
+      "Cannot connect to the backend server. Please check that the server is running and reachable."
     );
   }
 

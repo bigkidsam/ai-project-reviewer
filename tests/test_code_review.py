@@ -69,7 +69,10 @@ class StaticAnalysisTests(unittest.TestCase):
 
 class AiReviewerTests(unittest.TestCase):
     def test_rule_based_review_accepts_findings_and_metadata(self):
-        with patch.object(ai_reviewer.settings, "use_external_llm", False):
+        with (
+            patch.object(ai_reviewer.settings, "use_external_llm", False),
+            patch.object(ai_reviewer.settings, "use_local_llm", False),
+        ):
             review = generate_ai_review(
                 metrics={
                     "total_files_analyzed": 1,
@@ -87,6 +90,7 @@ class AiReviewerTests(unittest.TestCase):
 
     def test_gemini_review_is_used_when_configured(self):
         with (
+            patch.object(ai_reviewer.settings, "use_local_llm", False),
             patch.object(ai_reviewer.settings, "use_external_llm", True),
             patch.object(ai_reviewer.settings, "gemini_api_key", "test-key"),
             patch.object(ai_reviewer.settings, "gemini_model", "test-model"),
@@ -259,6 +263,74 @@ class AutoTrainerTests(unittest.TestCase):
             # When lock is already held, _retrain_model should return without calling train
             _retrain_model()
             train_mock.assert_not_called()
+
+
+class GenerativeQaAndModelTests(unittest.TestCase):
+    def test_ask_about_review_grounded_offline(self):
+        from backend.app.services.code_review.ai_reviewer import ask_about_review
+
+        sample_review = {
+            "repo_url": "https://example.com/demo.git",
+            "repository_metadata": {"name": "demo", "has_tests": False, "test_file_count": 0},
+            "metrics": {"quality_score": 65, "total_files_analyzed": 2, "total_findings": 1},
+            "scorecard": {"weighted_total": 62.5, "categories": {"testing": {"score": 0, "weight": 10}}},
+            "analyzed_files": ["app.py", "utils.py"],
+            "findings": [{"file": "app.py", "line": 12, "severity": "high", "message": "Missing timeout"}],
+        }
+        with (
+            patch("backend.app.services.code_review.ai_reviewer.settings.use_local_llm", False),
+            patch("backend.app.services.code_review.ai_reviewer.settings.use_external_llm", False),
+        ):
+            res = ask_about_review(sample_review, "What unit tests should I write first?")
+
+        self.assertIn("engine", res)
+        self.assertIn("app.py", res["answer"])
+
+    def test_predict_quality_details_returns_probabilities(self):
+        from backend.app.training.model_predictor import predict_quality_details
+
+        details = predict_quality_details(
+            {
+                "total_files_analyzed": 5,
+                "total_findings": 1,
+                "files_with_issues": 1,
+                "files_with_errors": 0,
+                "issue_density_per_file": 0.2,
+                "issues_text_len": 120,
+                "severity_counts": {"critical": 0, "high": 0, "medium": 0, "low": 1},
+                "category_counts": {"bug_risk": 0, "maintainability": 1, "style": 0, "security": 0},
+            }
+        )
+        self.assertIsNotNone(details)
+        self.assertIn("label", details)
+        self.assertIn("probabilities", details)
+        self.assertGreater(len(details["probabilities"]), 0)
+
+    def test_ask_about_review_uses_huggingface_when_configured(self):
+        from backend.app.services.code_review.ai_reviewer import ask_about_review
+
+        sample_review = {
+            "repo_url": "https://example.com/demo.git",
+            "repository_metadata": {"name": "demo"},
+            "metrics": {"quality_score": 80, "total_files_analyzed": 2, "total_findings": 1},
+            "scorecard": {"weighted_total": 75.0, "categories": {}},
+            "analyzed_files": ["app.py"],
+            "findings": [{"file": "app.py", "line": 4, "severity": "medium", "message": "Unused import"}],
+        }
+        with (
+            patch("backend.app.services.code_review.ai_reviewer.settings.use_local_llm", False),
+            patch("backend.app.services.code_review.ai_reviewer.settings.use_external_llm", True),
+            patch("backend.app.services.code_review.ai_reviewer.settings.hf_api_token", "hf_test_token"),
+            patch(
+                "backend.app.services.code_review.ai_reviewer._generate_huggingface_review",
+                return_value="Fix unused import in app.py:4.",
+            ),
+        ):
+            res = ask_about_review(sample_review, "How do I fix this?")
+
+        self.assertIn("HuggingFace", res["engine"])
+        self.assertTrue(res["verified"])
+        self.assertIn("app.py:4", res["answer"])
 
 
 if __name__ == "__main__":

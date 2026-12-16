@@ -11,7 +11,12 @@ const contentEl = document.getElementById("history-content");
 const clearBtn = document.getElementById("clear-history-btn");
 const searchInput = document.getElementById("search-input");
 const sortSelect = document.getElementById("sort-select");
+const tierSelect = document.getElementById("tier-select");
 const countDisplay = document.getElementById("history-count-display");
+
+if (tierSelect) {
+  tierSelect.addEventListener("change", () => renderList());
+}
 
 let currentHistory = [];
 let searchTimeout = null;
@@ -56,18 +61,28 @@ async function loadHistory() {
 }
 
 function renderList() {
+  const tier = tierSelect?.value || "";
+  const visible = currentHistory.filter((entry) => {
+    if (!tier) return true;
+    const score = Number(entry.weighted_total != null ? entry.weighted_total : entry.quality_score ?? -1);
+    if (tier === "excellent") return score >= 80;
+    if (tier === "good") return score >= 60 && score < 80;
+    if (tier === "moderate") return score >= 40 && score < 60;
+    if (tier === "poor") return score >= 0 && score < 40;
+    return true;
+  });
+
   if (countDisplay) {
-    countDisplay.textContent = `${currentHistory.length} reviews`;
+    countDisplay.textContent = tier ? `${visible.length} of ${currentHistory.length} reviews` : `${currentHistory.length} reviews`;
   }
 
-  if (currentHistory.length === 0) {
+  if (visible.length === 0) {
     clearBtn.classList.add("hidden");
     contentEl.innerHTML = `
       <div class="empty-state">
-        <div class="empty-state-icon">📋</div>
-        <div class="empty-state-title">No reviews yet</div>
-        <div class="empty-state-desc">Reviews you run will automatically appear here with metrics and score history.</div>
-        <a href="/review.html" class="btn btn-primary">🚀 Start a Review</a>
+        <div class="empty-state-title">${currentHistory.length === 0 ? "No reviews yet" : "No reviews match this tier"}</div>
+        <div class="empty-state-desc">${currentHistory.length === 0 ? "Reviews you run will automatically appear here with metrics and score history." : "Try selecting a different score tier or clearing your search filter."}</div>
+        <a href="/review.html" class="btn btn-primary">Start a Review</a>
       </div>
     `;
     return;
@@ -77,7 +92,7 @@ function renderList() {
 
   let html = '<div class="history-grid">';
 
-  for (const entry of currentHistory) {
+  for (const entry of visible) {
     const score = entry.weighted_total != null ? entry.weighted_total : entry.quality_score;
     const scoreText = score != null ? Number(score).toFixed(1) : "—";
     const color = score != null ? scoreColor(Number(score)) : "var(--color-text-muted)";

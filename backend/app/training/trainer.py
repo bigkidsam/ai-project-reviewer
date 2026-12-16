@@ -2,9 +2,17 @@ from pathlib import Path
 from typing import Any
 
 import joblib
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import (
+    GradientBoostingClassifier,
+    RandomForestClassifier,
+    StackingClassifier,
+    VotingClassifier,
+)
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report
 from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from .data_loader import load_review_results_dir
 
@@ -22,9 +30,44 @@ FEATURES = [
     "files_with_issues",
     "files_with_errors",
     "issue_density_per_file",
-    "findings_count",
     "issues_text_len",
+    "files_with_issues_ratio",
+    "critical_high_ratio",
+    "security_ratio",
+    "avg_chars_per_finding",
 ]
+
+
+def compute_ratio_features(row: dict[str, Any]) -> dict[str, float]:
+    """Compute normalized ratio features from raw static telemetry."""
+    tot_files = max(1.0, float(row.get("total_files_analyzed", 0) or 0))
+    tot_findings = max(1.0, float(row.get("total_findings", 0) or 0))
+    crit = float(row.get("severity_critical", 0) or 0)
+    high = float(row.get("severity_high", 0) or 0)
+    sec = float(row.get("category_security", 0) or 0)
+    files_issues = float(row.get("files_with_issues", 0) or 0)
+    text_len = float(row.get("issues_text_len", 0) or 0)
+
+    return {
+        "files_with_issues_ratio": round(files_issues / tot_files, 4),
+        "critical_high_ratio": round((crit + high) / tot_findings, 4),
+        "security_ratio": round(sec / tot_findings, 4),
+        "avg_chars_per_finding": round(text_len / tot_findings, 4),
+    }
+
+
+def add_ratio_features(df):
+    """Add normalized ratio feature columns to a training DataFrame."""
+    out = df.copy()
+    tot_files = out["total_files_analyzed"].clip(lower=1) if "total_files_analyzed" in out.columns else 1
+    tot_findings = out["total_findings"].clip(lower=1) if "total_findings" in out.columns else 1
+    out["files_with_issues_ratio"] = (out.get("files_with_issues", 0) / tot_files).round(4)
+    out["critical_high_ratio"] = (
+        (out.get("severity_critical", 0) + out.get("severity_high", 0)) / tot_findings
+    ).round(4)
+    out["security_ratio"] = (out.get("category_security", 0) / tot_findings).round(4)
+    out["avg_chars_per_finding"] = (out.get("issues_text_len", 0) / tot_findings).round(4)
+    return out
 
 
 def train_quality_classifier(
@@ -38,6 +81,7 @@ def train_quality_classifier(
     if df.empty:
         raise ValueError(f"No review result data found in database or directory: {results_dir}")
 
+    df = add_ratio_features(df)
     features = [feature for feature in FEATURES if feature in df.columns]
     X = df[features]
     y = df["label"]
@@ -57,7 +101,74 @@ def train_quality_classifier(
             stratify=y if can_stratify else None,
         )
 
-    model = RandomForestClassifier(random_state=random_state, n_estimators=100)
+    min_class_count = int(y_train.value_counts().min()) if not y_train.empty else 0
+    if len(df) >= 10 and y_train.nunique() >= 2 and min_class_count >= 3:
+        cv_folds = min(5, min_class_count)
+        stacker = StackingClassifier(
+            estimators=[
+                (
+                    "rf",
+                    RandomForestClassifier(
+                        max_depth=4,
+                        n_estimators=150,
+                        random_state=random_state,
+                    ),
+                ),
+                (
+                    "gb",
+                    GradientBoostingClassifier(
+                        n_estimators=100,
+                        max_depth=3,
+                        random_state=random_state,
+                    ),
+                ),
+                (
+                    "lr",
+                    LogisticRegression(
+                        max_iter=1000,
+                        random_state=random_state,
+                    ),
+                ),
+            ],
+            final_estimator=LogisticRegression(max_iter=1000, random_state=random_state),
+            cv=cv_folds,
+        )
+        model = Pipeline([("scaler", StandardScaler()), ("classifier", stacker)])
+    elif len(df) >= 4 and y_train.nunique() >= 2:
+        model = Pipeline(
+            [
+                ("scaler", StandardScaler()),
+                (
+                    "classifier",
+                    VotingClassifier(
+                        estimators=[
+                            (
+                                "rf",
+                                RandomForestClassifier(
+                                    max_depth=4,
+                                    n_estimators=150,
+                                    random_state=random_state,
+                                ),
+                            ),
+                            (
+                                "lr",
+                                LogisticRegression(
+                                    max_iter=1000,
+                                    random_state=random_state,
+                                ),
+                            ),
+                        ],
+                        voting="soft",
+                    ),
+                ),
+            ]
+        )
+    else:
+        model = RandomForestClassifier(
+            random_state=random_state,
+            n_estimators=100,
+            max_depth=4,
+        )
     model.fit(X_train, y_train)
 
     y_pred = model.predict(X_test)

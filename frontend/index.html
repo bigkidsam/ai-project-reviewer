@@ -51,39 +51,60 @@
     <!-- Action Cards -->
     <div class="grid-3 section" data-animate>
       <a href="/review.html" class="action-card stagger-1" id="card-new-review">
-        <div class="action-card-icon">📝</div>
+        <div class="action-card-icon">
+          <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+        </div>
         <div class="action-card-title">Start New Review</div>
-        <div class="action-card-desc">Submit a GitHub URL or upload an archive for analysis</div>
+        <div class="action-card-desc">Submit a GitHub URL or upload an archive for hybrid analysis</div>
       </a>
 
       <a href="/history.html" class="action-card stagger-2" id="card-history">
-        <div class="action-card-icon">📋</div>
+        <div class="action-card-icon">
+          <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+        </div>
         <div class="action-card-title">View Past Reviews</div>
         <div class="action-card-desc">
-          <span id="history-count">0</span> reviews stored locally
+          <span id="history-count">0</span> saved repository audits
         </div>
       </a>
 
       <a href="/about.html" class="action-card stagger-3" id="card-about">
-        <div class="action-card-icon">⚡</div>
-        <div class="action-card-title">How It Works</div>
-        <div class="action-card-desc">Learn about the analysis pipeline, tools, and scorecard</div>
+        <div class="action-card-icon">
+          <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+        </div>
+        <div class="action-card-title">Architecture &amp; Scoring</div>
+        <div class="action-card-desc">Inspect the 6-stage pipeline, static analyzers, and 8-category weights</div>
       </a>
     </div>
 
-    <!-- Quick Load -->
-    <div class="card section" data-animate>
-      <div class="card-header">
-        <h2>🔍 Quick Load Review</h2>
-      </div>
-      <div class="card-body">
-        <div class="form-row">
-          <div class="form-group" style="flex: 1; margin-bottom: 0;">
-            <label class="form-label" for="quick-review-id">Review ID</label>
-            <input type="text" id="quick-review-id" class="form-input"
-              placeholder="Paste a review ID to load results…" />
+    <!-- Recent Audits + Quick Load -->
+    <div class="grid-2 section" data-animate>
+      <div class="card">
+        <div class="card-header">
+          <h2>Recent Audits</h2>
+          <a href="/history.html" class="btn btn-ghost btn-sm">View all</a>
+        </div>
+        <div class="card-body">
+          <div class="recent-list" id="recent-reviews-list">
+            <div class="form-hint">Loading recent audits…</div>
           </div>
-          <button class="btn btn-primary" id="quick-load-btn" type="button">Load</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Quick Load by Review ID</h2>
+        </div>
+        <div class="card-body">
+          <div class="form-row">
+            <div class="form-group" style="flex: 1; margin-bottom: 0;">
+              <label class="form-label" for="quick-review-id">Review ID</label>
+              <input type="text" id="quick-review-id" class="form-input"
+                placeholder="Paste a review UUID to jump straight to results…" />
+            </div>
+            <button class="btn btn-primary" id="quick-load-btn" type="button">Load</button>
+          </div>
+          <p class="form-hint mt-2">Direct deep-link to any persisted review record.</p>
         </div>
       </div>
     </div>

@@ -53,6 +53,31 @@ def _rule_based_fix(finding: dict) -> dict[str, object] | None:
             tier="rule_based",
         )
 
+    if symbol in {"bare-except", "broad-exception-caught"}:
+        return _build_suggestion(
+            finding=finding,
+            suggested_code="except (ValueError, RuntimeError) as exc:",
+            explanation="Catch specific exception types rather than swallowing all exceptions.",
+            confidence="high",
+            tier="rule_based",
+        )
+    if symbol in {"eval-used", "exec-used"} or str(finding.get("code", "")) == "JS-EVAL":
+        return _build_suggestion(
+            finding=finding,
+            suggested_code="ast.literal_eval(expr)  # or JSON.parse(str)",
+            explanation="Avoid dynamic code execution with eval()/exec(); use safe structured parsing.",
+            confidence="high",
+            tier="rule_based",
+        )
+    if "secret" in symbol.lower() or "SEC-HARDCODED" in str(finding.get("code", "")):
+        return _build_suggestion(
+            finding=finding,
+            suggested_code='os.getenv("API_SECRET", "")',
+            explanation="Move hardcoded credentials into environment variables or a secret manager.",
+            confidence="high",
+            tier="rule_based",
+        )
+
     return None
 
 

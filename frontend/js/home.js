@@ -1,7 +1,8 @@
 // Home page logic
 import { renderNav } from "./nav.js";
-import { healthCheck } from "./api.js";
-import { getHistory, getHistoryCount } from "./storage.js";
+import { healthCheck, listReviewsApi } from "./api.js";
+import { getHistory } from "./storage.js";
+import { escapeHtml, scoreColor, formatDate } from "./utils.js";
 import { initScrollAnimations, animateCounter } from "./scroll-animations.js";
 
 renderNav("home");
@@ -20,26 +21,63 @@ healthCheck()
       '<span class="status-dot status-dot-error"></span> Backend is not reachable. Make sure the backend server is running on <code>http://127.0.0.1:8000</code>.';
   });
 
-// History count & stats
-const history = getHistory();
-const count = history.length;
-document.getElementById("history-count").textContent = count;
+// History count, stats, and recent audits (backend-backed with local fallback)
+async function loadHomeSummary() {
+  let items = [];
+  let totalCount = 0;
 
-// Animate stats
-const reviewsEl = document.getElementById("stat-reviews");
-const avgEl = document.getElementById("stat-avg-score");
+  try {
+    const res = await listReviewsApi({ limit: 5, sortBy: "date_desc" });
+    if (res && Array.isArray(res.items)) {
+      totalCount = res.total ?? res.items.length;
+      items = res.items.map((item) => ({
+        review_id: item.review_id,
+        repo_name: item.repository_metadata?.name || item.repo_name || "Repository",
+        weighted_total: item.scorecard?.weighted_total ?? item.weighted_total ?? item.metrics?.quality_score ?? item.quality_score,
+        total_findings: item.metrics?.total_findings ?? item.total_findings ?? 0,
+        created_at: item.created_at,
+      }));
+    }
+  } catch {
+    const local = getHistory();
+    totalCount = local.length;
+    items = local.slice(0, 5);
+  }
 
-animateCounter(reviewsEl, count, 800);
+  document.getElementById("history-count").textContent = totalCount;
+  const reviewsEl = document.getElementById("stat-reviews");
+  const avgEl = document.getElementById("stat-avg-score");
+  animateCounter(reviewsEl, totalCount, 600);
 
-if (count > 0) {
-  const scores = history
-    .map((h) => h.weighted_total)
-    .filter((s) => s != null && !isNaN(s));
+  const scores = items.map((h) => h.weighted_total).filter((s) => s != null && !isNaN(s));
   if (scores.length > 0) {
     const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
-    animateCounter(avgEl, avg, 1000, "", 1);
+    animateCounter(avgEl, avg, 800, "", 1);
+  }
+
+  const recentEl = document.getElementById("recent-reviews-list");
+  if (recentEl) {
+    if (items.length === 0) {
+      recentEl.innerHTML = '<div class="form-hint">No reviews yet. Run your first repository audit to see it here.</div>';
+    } else {
+      recentEl.innerHTML = items.slice(0, 4).map((item) => {
+        const s = item.weighted_total != null ? Number(item.weighted_total).toFixed(1) : "—";
+        const c = item.weighted_total != null ? scoreColor(Number(item.weighted_total)) : "var(--color-text-muted)";
+        return `
+          <a class="recent-row" href="/results.html?id=${encodeURIComponent(item.review_id)}">
+            <div>
+              <div style="font-weight: 600; font-size: var(--font-size-sm);">${escapeHtml(item.repo_name)}</div>
+              <div class="form-hint">${item.total_findings} findings · ${formatDate(item.created_at)}</div>
+            </div>
+            <span class="badge" style="border: 1px solid ${c}; color: ${c};">${s}</span>
+          </a>
+        `;
+      }).join("");
+    }
   }
 }
+
+loadHomeSummary();
 
 // Quick load
 document.getElementById("quick-load-btn").addEventListener("click", () => {
