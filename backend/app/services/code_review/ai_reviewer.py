@@ -1,9 +1,12 @@
 import json
+import logging
 import time
 from pathlib import Path
 
 from ...core.config import settings
 from ...training.model_predictor import predict_quality_label
+
+logger = logging.getLogger(__name__)
 
 
 MAX_ISSUES_CHARS = 6000
@@ -143,7 +146,11 @@ def _generate_gemini_review(
     delay = 1
     for attempt in range(1, max_attempts + 1):
         try:
-            client = genai.Client(api_key=api_key)
+            client = (
+                genai.Client(vertexai=True, api_key=api_key)
+                if api_key.startswith("AQ.")
+                else genai.Client(api_key=api_key)
+            )
             response = client.models.generate_content(
                 model=model,
                 contents=prompt,
@@ -153,7 +160,8 @@ def _generate_gemini_review(
                 return str(text).strip()
             # If no text returned, treat as transient and retry
             raise RuntimeError("Empty response from LLM")
-        except Exception:
+        except Exception as exc:
+            logger.warning("Gemini request failed (attempt %d/%d): %s", attempt, max_attempts, exc)
             if attempt == max_attempts:
                 return None
             time.sleep(delay)
