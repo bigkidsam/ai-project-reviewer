@@ -96,3 +96,56 @@ document.getElementById("quick-review-id").addEventListener("keydown", (e) => {
 
 // Init scroll reveal
 initScrollAnimations();
+
+// Hero quick repo launcher
+const heroInput = document.getElementById("hero-repo-input");
+const heroBtn = document.getElementById("hero-launch-btn");
+if (heroInput && heroBtn) {
+  const launchRepo = () => {
+    const repo = heroInput.value.trim();
+    window.location.href = repo
+      ? `/review.html?repo=${encodeURIComponent(repo)}`
+      : "/review.html";
+  };
+  heroBtn.addEventListener("click", launchRepo);
+  heroInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      launchRepo();
+    }
+  });
+}
+
+document.querySelectorAll(".sample-chip[data-repo]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    const repo = chip.getAttribute("data-repo");
+    if (repo) {
+      window.location.href = `/review.html?repo=${encodeURIComponent(repo)}`;
+    }
+  });
+});
+
+// Subtle mouse-tracking spotlight on bento/cards
+document.querySelectorAll(".card, .bento-card, .action-card").forEach((el) => {
+  el.addEventListener("mousemove", (e) => {
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--mouse-x", `${e.clientX - rect.left}px`);
+    el.style.setProperty("--mouse-y", `${e.clientY - rect.top}px`);
+  });
+});
+
+// Live workbench pipeline stage cycle
+const stageEl = document.getElementById("workbench-stage");
+if (stageEl) {
+  const stages = [
+    "01 / AST PARSE",
+    "02 / BANDIT + SEMGREP",
+    "03 / ML QUALITY TIER",
+    "04 / GROUNDED SYNTHESIS",
+  ];
+  let idx = 0;
+  setInterval(() => {
+    idx = (idx + 1) % stages.length;
+    stageEl.textContent = stages[idx];
+  }, 2400);
+}

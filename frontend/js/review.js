@@ -6,6 +6,13 @@ import { initScrollAnimations } from "./scroll-animations.js";
 
 renderNav("review");
 
+// Prefill repo URL when launched from home quick-launcher (?repo=...)
+const initialRepo = new URLSearchParams(window.location.search).get("repo");
+const repoUrlInput = document.getElementById("repo-url");
+if (initialRepo && repoUrlInput) {
+  repoUrlInput.value = initialRepo;
+}
+
 const githubForm = document.getElementById("github-form");
 const uploadForm = document.getElementById("upload-form");
 const statusArea = document.getElementById("status-area");
