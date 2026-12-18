@@ -18,7 +18,7 @@ from .db.session import init_db
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     if settings.env.lower() == "production" and settings.secret_key in {
         "",
         "change-me",

@@ -1,6 +1,7 @@
 services:
   web:
     build: .
+    restart: unless-stopped
     ports:
       - "127.0.0.1:8000:8000"
     env_file:
@@ -8,11 +9,3 @@ services:
     volumes:
       - ./backend:/app/backend
       - ./frontend:/app/frontend
-    environment:
-      - ENV=${ENV:-development}
-      - SECRET_KEY=${SECRET_KEY:-change-me}
-      - DATABASE_URL=${DATABASE_URL:-sqlite:////app/backend/app/db/reviewer.db}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
-      - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
-      - USE_EXTERNAL_LLM=${USE_EXTERNAL_LLM:-true}

@@ -9,7 +9,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.db.models import Base
-from backend.app.db.models import ReviewRecord
 from backend.app.services.review_store import delete_review_result
 from backend.app.services.review_store import get_review_result
 from backend.app.services.review_store import list_review_results

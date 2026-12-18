@@ -1,11 +1,9 @@
 from typing import Any
-from fastapi import APIRouter
-from fastapi import Depends
-from fastapi import HTTPException
-from fastapi import Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from ..core.rate_limit import ask_rate_limiter, review_rate_limiter
 from ..db.session import get_db
 from ..models.review import ReviewRequest
 from ..models.review import ReviewResponse
@@ -22,8 +20,10 @@ router = APIRouter(prefix="", tags=["review"])
 @router.post("/review", response_model=ReviewResponse)
 def review_repository(
     payload: ReviewRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> ReviewResponse:
+    review_rate_limiter.check(request)
     try:
         review = run_repository_review(
             repo_url=str(payload.repo_url),
@@ -50,8 +50,10 @@ class AskReviewRequest(BaseModel):
 def ask_review_assistant(
     review_id: str,
     payload: AskReviewRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    ask_rate_limiter.check(request)
     review = get_review_result(review_id, db=db)
     if review is None:
         raise HTTPException(status_code=404, detail="Review not found")

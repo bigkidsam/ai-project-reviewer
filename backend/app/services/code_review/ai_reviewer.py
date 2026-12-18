@@ -485,6 +485,55 @@ def generate_ai_review(
     return fallback_summary
 
 
+def _qa_testing_plan(repo_name: str, meta: dict, cats: dict, findings: list, files: list) -> str:
+    t_count = meta.get("test_file_count", 0)
+    high_files = sorted({str(f.get("file", "")) for f in findings if f.get("severity") in {"critical", "high"}})[:5]
+    targets = ", ".join(high_files) if high_files else (", ".join(files[:4]) or "core modules")
+    score = (cats.get("testing") or {}).get("score", "—")
+    return (
+        f"Testing Plan for {repo_name}:\n"
+        f"- Current test files detected: {t_count} (Testing category score: {score}/100).\n"
+        f"- Priority modules to test first: {targets}.\n"
+        f"- Recommended suite: (1) unit tests for edge cases and exception paths, (2) input validation/security tests, and (3) end-to-end integration tests."
+    )
+
+
+def _qa_score_plan(repo_name: str, m: dict, sc: dict, cats: dict, findings: list) -> str:
+    weakest = sorted(
+        [(k, (v or {}).get("score", 100), (v or {}).get("weight", 0)) for k, v in cats.items()],
+        key=lambda x: x[1],
+    )[:3]
+    weak_lines = "\n".join(f"- {k.replace('_', ' ').title()}: {s}/100 (weight {w}%)" for k, s, w in weakest)
+    sec_findings = [f for f in findings if f.get("category") == "security" or f.get("severity") in {"critical", "high"}][:5]
+    sec_lines = "\n".join(
+        f"- [{str(f.get('severity', 'low')).upper()}] {f.get('file', '?')}:{f.get('line', '?')} — {f.get('message', '')}"
+        for f in sec_findings
+    ) or "- No critical/high security findings detected."
+    total = sc.get("weighted_total", m.get("quality_score", "—"))
+    return (
+        f"Score & Architecture Improvement Plan for {repo_name} (Current Weighted Total: {total}/100):\n\n"
+        f"Lowest-Scoring Categories:\n{weak_lines or '- N/A'}\n\n"
+        f"Priority Security / High-Risk Findings:\n{sec_lines}"
+    )
+
+
+def _qa_overview(repo_name: str, m: dict, sc: dict, meta: dict, findings: list, files: list) -> str:
+    drivers = ", ".join(m.get("ml_risk_drivers") or []) or "none flagged"
+    strengths = (
+        ("Has tests; " if meta.get("has_tests") else "")
+        + ("Has documentation; " if meta.get("has_docs") or meta.get("has_readme") else "")
+        + ("Backend+Frontend stack" if meta.get("has_backend") and meta.get("has_frontend") else "Modular codebase")
+    )
+    return (
+        f"Project Overview for {repo_name}:\n"
+        f"- Files Analyzed: {m.get('total_files_analyzed', len(files))} | Total Findings: {m.get('total_findings', len(findings))}\n"
+        f"- Quality Score: {m.get('quality_score', '—')}/100 | Weighted Scorecard: {sc.get('weighted_total', '—')}/100\n"
+        f"- Local ML Prediction: {str(m.get('predicted_quality_label') or 'N/A').upper()} (Drivers: {drivers})\n"
+        f"- Strengths: {strengths}.\n"
+        f"- Weaknesses to address: {_top_findings(findings, limit=3)}"
+    )
+
+
 def _offline_grounded_qa(review_data: dict, question: str) -> str:
     """Answer follow-up questions deterministically using actual review telemetry."""
     q = question.lower()
@@ -497,45 +546,12 @@ def _offline_grounded_qa(review_data: dict, question: str) -> str:
     repo_name = meta.get("name") or review_data.get("repo_url") or "this project"
 
     if any(k in q for k in ("test", "unit", "coverage", "pytest")):
-        t_count = meta.get("test_file_count", 0)
-        high_files = sorted({str(f.get("file", "")) for f in findings if f.get("severity") in {"critical", "high"}})[:5]
-        targets = ", ".join(high_files) if high_files else (", ".join(files[:4]) or "core modules")
-        return (
-            f"Testing Plan for {repo_name}:\n"
-            f"- Current test files detected: {t_count} (Testing category score: {(cats.get('testing') or {}).get('score', '—')}/100).\n"
-            f"- Priority modules to test first: {targets}.\n"
-            f"- Recommended suite: (1) unit tests for edge cases and exception paths, (2) input validation/security tests, and (3) end-to-end integration tests."
-        )
-
+        return _qa_testing_plan(repo_name, meta, cats, findings, files)
     if any(k in q for k in ("score", "improve", "architecture", "security", "hardening")):
-        weakest = sorted(
-            [(k, (v or {}).get("score", 100), (v or {}).get("weight", 0)) for k, v in cats.items()],
-            key=lambda x: x[1],
-        )[:3]
-        weak_lines = "\n".join(f"- {k.replace('_', ' ').title()}: {s}/100 (weight {w}%)" for k, s, w in weakest)
-        sec_findings = [f for f in findings if f.get("category") == "security" or f.get("severity") in {"critical", "high"}][:5]
-        sec_lines = "\n".join(
-            f"- [{str(f.get('severity', 'low')).upper()}] {f.get('file', '?')}:{f.get('line', '?')} — {f.get('message', '')}"
-            for f in sec_findings
-        ) or "- No critical/high security findings detected."
-        return (
-            f"Score & Architecture Improvement Plan for {repo_name} (Current Weighted Total: {sc.get('weighted_total', m.get('quality_score', '—'))}/100):\n\n"
-            f"Lowest-Scoring Categories:\n{weak_lines or '- N/A'}\n\n"
-            f"Priority Security / High-Risk Findings:\n{sec_lines}"
-        )
-
+        return _qa_score_plan(repo_name, m, sc, cats, findings)
     if any(k in q for k in ("viva", "interview", "summary", "strength", "weakness")):
-        drivers = ", ".join(m.get("ml_risk_drivers") or []) or "none flagged"
-        return (
-            f"Project Overview for {repo_name}:\n"
-            f"- Files Analyzed: {m.get('total_files_analyzed', len(files))} | Total Findings: {m.get('total_findings', len(findings))}\n"
-            f"- Quality Score: {m.get('quality_score', '—')}/100 | Weighted Scorecard: {sc.get('weighted_total', '—')}/100\n"
-            f"- Local ML Prediction: {str(m.get('predicted_quality_label') or 'N/A').upper()} (Drivers: {drivers})\n"
-            f"- Strengths: {'Has tests; ' if meta.get('has_tests') else ''}{'Has documentation; ' if meta.get('has_docs') or meta.get('has_readme') else ''}{'Backend+Frontend stack' if meta.get('has_backend') and meta.get('has_frontend') else 'Modular codebase'}.\n"
-            f"- Weaknesses to address: {_top_findings(findings, limit=3)}"
-        )
+        return _qa_overview(repo_name, m, sc, meta, findings, files)
 
-    # Default: top critical/high issues & exact locations
     top = sorted(
         findings,
         key=lambda f: {"critical": 0, "high": 1, "medium": 2, "low": 3}.get(str(f.get("severity", "low")).lower(), 4),
