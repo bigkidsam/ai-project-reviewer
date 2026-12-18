@@ -202,18 +202,20 @@ def _generate_local_llm_review(
     return None
 
 
-def _generate_huggingface_review(
-    prompt: str,
-    api_token: str,
+def _post_openai_compatible_chat(
+    endpoint: str,
+    api_key: str,
     model: str,
+    prompt: str,
+    provider_name: str,
 ) -> str | None:
-    """Query HuggingFace Inference Router (OpenAI-compatible chat completions)."""
+    """Query an OpenAI-compatible chat completions endpoint."""
     try:
         import httpx
 
         resp = httpx.post(
-            "https://router.huggingface.co/v1/chat/completions",
-            headers={"Authorization": f"Bearer {api_token}"},
+            endpoint,
+            headers={"Authorization": f"Bearer {api_key}"},
             json={
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
@@ -227,11 +229,41 @@ def _generate_huggingface_review(
             text = (data.get("choices") or [{}])[0].get("message", {}).get("content")
             if text:
                 return str(text).strip()
-        logger.warning("HuggingFace request failed: status=%s body=%s", resp.status_code, resp.text[:300])
+        logger.warning("%s request failed: status=%s body=%s", provider_name, resp.status_code, resp.text[:300])
     except Exception as exc:
-        logger.warning("HuggingFace request error: %s", exc)
+        logger.warning("%s request error: %s", provider_name, exc)
         return None
     return None
+
+
+def _generate_huggingface_review(
+    prompt: str,
+    api_token: str,
+    model: str,
+) -> str | None:
+    """Query HuggingFace Inference Router (OpenAI-compatible chat completions)."""
+    return _post_openai_compatible_chat(
+        endpoint="https://router.huggingface.co/v1/chat/completions",
+        api_key=api_token,
+        model=model,
+        prompt=prompt,
+        provider_name="HuggingFace",
+    )
+
+
+def _generate_groq_review(
+    prompt: str,
+    api_key: str,
+    model: str,
+) -> str | None:
+    """Query Groq OpenAI-compatible chat completions endpoint."""
+    return _post_openai_compatible_chat(
+        endpoint="https://api.groq.com/openai/v1/chat/completions",
+        api_key=api_key,
+        model=model,
+        prompt=prompt,
+        provider_name="Groq",
+    )
 
 
 def _generate_rule_based_review(
@@ -354,6 +386,21 @@ def generate_ai_review(
             if quality_label:
                 return local_review + f"\n\nLOCAL MODEL PREDICTION: repository quality appears to be {quality_label.upper()}."
             return local_review
+
+    if settings.use_external_llm and settings.groq_api_key:
+        groq_review = _generate_groq_review(
+            prompt=prompt,
+            api_key=settings.groq_api_key,
+            model=settings.groq_model,
+        )
+        if groq_review:
+            metrics["ai_engine"] = f"Groq ({settings.groq_model})"
+            if quality_label:
+                return (
+                    groq_review
+                    + f"\n\nLOCAL MODEL PREDICTION: repository quality appears to be {quality_label.upper()}."
+                )
+            return groq_review
 
     if settings.use_external_llm and settings.hf_api_token:
         hf_review = _generate_huggingface_review(
@@ -585,6 +632,16 @@ def ask_about_review(
         if local_ans:
             answer = local_ans
             engine = f"Local LLM ({settings.local_llm_model})"
+
+    if answer is None and settings.use_external_llm and settings.groq_api_key:
+        groq_ans = _generate_groq_review(
+            prompt=prompt,
+            api_key=settings.groq_api_key,
+            model=settings.groq_model,
+        )
+        if groq_ans:
+            answer = groq_ans
+            engine = f"Groq ({settings.groq_model})"
 
     if answer is None and settings.use_external_llm and settings.hf_api_token:
         hf_ans = _generate_huggingface_review(

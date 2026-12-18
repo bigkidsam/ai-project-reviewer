@@ -46,6 +46,8 @@ class Settings:
     )
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    groq_api_key: str = os.getenv("GROQ_API_KEY", "")
+    groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
     hf_api_token: str = os.getenv("HF_TOKEN", os.getenv("HUGGINGFACE_API_KEY", ""))
     hf_model: str = os.getenv("HF_MODEL", "Qwen/Qwen2.5-Coder-7B-Instruct")
     use_external_llm: bool = _env_bool("USE_EXTERNAL_LLM", True)
