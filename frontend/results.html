@@ -79,6 +79,42 @@
 
       <!-- PANEL 1: Overview & Scorecard -->
       <div class="workbench-panel active" id="panel-overview">
+        <!-- Jobscan-Style Engineering & Stack Readiness Match -->
+        <div class="section" id="readiness-section">
+          <div class="card" id="readiness-matcher-card">
+            <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
+              <div>
+                <h2>Engineering &amp; Stack Readiness Match</h2>
+                <p class="form-hint" style="margin: 2px 0 0;">Compare this repository against target role expectations (Jobscan-style signal check).</p>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <select id="readiness-profile-select" class="form-select" style="width: auto; min-width: 190px; padding: 6px 10px; font-size: 0.8rem;">
+                  <option value="fullstack_ai">Full-Stack + AI App</option>
+                  <option value="backend">Production Backend</option>
+                  <option value="ml_pipeline">ML / Data Pipeline</option>
+                  <option value="custom">Custom Checklist</option>
+                </select>
+                <span class="badge" id="readiness-percent-badge" style="font-family: var(--font-mono); font-size: 0.85rem;">—%</span>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="form-row" style="margin-bottom: 8px;">
+                <input
+                  type="text"
+                  id="readiness-custom-input"
+                  class="form-input"
+                  style="flex: 1; font-family: var(--font-mono); font-size: 0.78rem;"
+                  placeholder="Comma-separated signals (e.g. fastapi, docker, pytest, readme, ci, security)"
+                />
+              </div>
+              <div class="readiness-bar-track">
+                <div class="readiness-bar-fill" id="readiness-bar-fill" style="width: 0%;"></div>
+              </div>
+              <div class="req-chips" id="readiness-chips"></div>
+            </div>
+          </div>
+        </div>
+
         <!-- Score Gauge + Scorecard -->
         <div class="section" id="scorecard-section">
           <h2 class="section-title">Scorecard</h2>
@@ -92,6 +128,7 @@
             <div class="weighted-total" id="weighted-total-card">
               <div class="weighted-total-label">Weighted Total</div>
               <div class="score-gauge" id="score-gauge"></div>
+              <div class="delta-pill" id="audit-delta-badge">Checking previous audits…</div>
             </div>
           </div>
         </div>

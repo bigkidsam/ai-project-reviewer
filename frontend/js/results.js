@@ -1,7 +1,8 @@
 // Results page logic — charts, gauge, typewriter, export
 import { renderNav } from "./nav.js";
-import { askReviewQuestion, getReview } from "./api.js";
-import { saveToHistory, saveFullReviewToStorage, getFullReviewFromStorage } from "./storage.js";
+import { askReviewQuestion, getReview, listReviewsApi } from "./api.js";
+import { saveToHistory, saveFullReviewToStorage, getFullReviewFromStorage, getHistory } from "./storage.js";
+import { READINESS_PROFILES, evaluateReadiness } from "./readiness.js";
 import { renderRadarChart, renderDonutChart, renderBarChart, renderScoreGauge } from "./charts.js";
 import { initScrollAnimations, animateCounter } from "./scroll-animations.js";
 import {
@@ -85,6 +86,8 @@ function renderResults(data) {
 
   const renderSteps = [
     { name: "Header", fn: () => renderHeader(data) },
+    { name: "Readiness", fn: () => renderReadinessMatcher(data) },
+    { name: "AuditDelta", fn: () => renderAuditDelta(data) },
     { name: "Scorecard", fn: () => renderScorecard(data.scorecard) },
     { name: "Metrics", fn: () => renderMetrics(data.metrics) },
     { name: "SeverityChart", fn: () => renderSeverityChart(data.metrics?.severity_counts) },
@@ -772,3 +775,87 @@ window.copyCode = function (btn, idx) {
     }, 2000);
   });
 };
+
+
+// ---- Engineering & Stack Readiness Matcher ----
+function renderReadinessMatcher(data) {
+  const selectEl = document.getElementById("readiness-profile-select");
+  const inputEl = document.getElementById("readiness-custom-input");
+  const fillEl = document.getElementById("readiness-bar-fill");
+  const badgeEl = document.getElementById("readiness-percent-badge");
+  const chipsEl = document.getElementById("readiness-chips");
+  if (!selectEl || !inputEl || !fillEl || !badgeEl || !chipsEl) return;
+
+  const update = () => {
+    const reqs = inputEl.value.split(",").map((s) => s.trim()).filter(Boolean);
+    const { percent, matched, missing } = evaluateReadiness(data, reqs);
+    badgeEl.textContent = `${percent}% Match`;
+    const color = percent >= 75 ? "#10b981" : percent >= 50 ? "#f59e0b" : "#ef4444";
+    badgeEl.style.color = color;
+    badgeEl.style.borderColor = color;
+    fillEl.style.width = `${percent}%`;
+    fillEl.style.background = color;
+
+    chipsEl.innerHTML = [
+      ...matched.map((r) => `<span class="req-chip req-chip-ok">✓ ${escapeHtml(r)}</span>`),
+      ...missing.map((r) => `<span class="req-chip req-chip-miss">✗ ${escapeHtml(r)}</span>`),
+    ].join("");
+  };
+
+  if (!selectEl.dataset.bound) {
+    selectEl.dataset.bound = "1";
+    const savedProfile = localStorage.getItem("critique_target_profile");
+    if (savedProfile && READINESS_PROFILES[savedProfile]) {
+      selectEl.value = savedProfile;
+    }
+    inputEl.value = (READINESS_PROFILES[selectEl.value] || READINESS_PROFILES.fullstack_ai).requirements.join(", ");
+
+    selectEl.addEventListener("change", () => {
+      const prof = READINESS_PROFILES[selectEl.value] || READINESS_PROFILES.fullstack_ai;
+      localStorage.setItem("critique_target_profile", selectEl.value);
+      inputEl.value = prof.requirements.join(", ");
+      update();
+    });
+    inputEl.addEventListener("input", update);
+  }
+  update();
+}
+
+// ---- Previous Audit Score Delta (+Δ) ----
+async function renderAuditDelta(data) {
+  const deltaEl = document.getElementById("audit-delta-badge");
+  if (!deltaEl || !data) return;
+
+  const currentScore = Number(data.scorecard?.weighted_total ?? data.metrics?.quality_score);
+  const currentRepo = String(data.repo_url || data.repository_metadata?.name || "").toLowerCase();
+  let items = [];
+  try {
+    const res = await listReviewsApi({ limit: 25, sortBy: "date_desc" });
+    if (res && Array.isArray(res.items)) items = res.items;
+  } catch {
+    items = getHistory();
+  }
+
+  const previous = items.find((item) => {
+    if (!item || item.review_id === data.review_id) return false;
+    const itemRepo = String(item.repo_url || item.repository_metadata?.name || item.repo_name || "").toLowerCase();
+    return currentRepo && itemRepo === currentRepo;
+  });
+
+  if (!previous) {
+    deltaEl.className = "delta-pill";
+    deltaEl.textContent = "Baseline audit (first saved run)";
+    return;
+  }
+
+  const prevScore = Number(previous.scorecard?.weighted_total ?? previous.weighted_total ?? previous.metrics?.quality_score ?? previous.quality_score);
+  if (Number.isNaN(currentScore) || Number.isNaN(prevScore)) {
+    deltaEl.textContent = "Previous audit found";
+    return;
+  }
+
+  const diff = currentScore - prevScore;
+  const sign = diff > 0 ? "+" : "";
+  deltaEl.className = `delta-pill ${diff > 0 ? "delta-pill-up" : diff < 0 ? "delta-pill-down" : ""}`;
+  deltaEl.textContent = `${sign}${diff.toFixed(1)} pts vs previous audit (${prevScore.toFixed(1)})`;
+}

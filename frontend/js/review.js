@@ -13,6 +13,15 @@ if (initialRepo && repoUrlInput) {
   repoUrlInput.value = initialRepo;
 }
 
+const targetProfileSelect = document.getElementById("target-profile-select");
+if (targetProfileSelect) {
+  const savedProfile = localStorage.getItem("critique_target_profile");
+  if (savedProfile) targetProfileSelect.value = savedProfile;
+  targetProfileSelect.addEventListener("change", () => {
+    localStorage.setItem("critique_target_profile", targetProfileSelect.value);
+  });
+}
+
 const githubForm = document.getElementById("github-form");
 const uploadForm = document.getElementById("upload-form");
 const statusArea = document.getElementById("status-area");

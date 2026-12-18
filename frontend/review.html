@@ -48,6 +48,16 @@
               </div>
               <p class="form-hint mt-2">Sample budget per repository (1–100 files)</p>
             </div>
+            <div class="form-group">
+              <label class="form-label" for="target-profile-select">Target Readiness Profile (Optional)</label>
+              <select id="target-profile-select" class="form-select">
+                <option value="fullstack_ai">Full-Stack + AI App</option>
+                <option value="backend">Production Backend</option>
+                <option value="ml_pipeline">ML / Data Pipeline</option>
+                <option value="custom">Custom Checklist</option>
+              </select>
+              <p class="form-hint">Benchmarks your repo against role-specific engineering signals on the results scorecard.</p>
+            </div>
             <button type="submit" class="btn btn-primary" id="github-submit-btn" style="width: 100%;">
               Run Review
             </button>
