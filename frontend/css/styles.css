@@ -2359,3 +2359,35 @@ tbody tr:hover {
 .site-footer a:hover {
   color: var(--color-text);
 }
+
+
+/* Crisp Monochrome Nav & Secondary Controls */
+[data-theme="dark"] .nav-brand-icon {
+  background: #fafafa;
+  color: #09090b;
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+[data-theme="dark"] .nav-center a {
+  color: var(--color-text-secondary);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+[data-theme="dark"] .nav-center a:hover,
+[data-theme="dark"] .nav-center a.active {
+  color: #fafafa;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+[data-theme="dark"] .btn-secondary {
+  background: #18181b;
+  color: #fafafa;
+  border: 1px solid var(--color-border);
+}
+
+[data-theme="dark"] .btn-secondary:hover {
+  background: #27272a;
+  border-color: rgba(255, 255, 255, 0.22);
+}
