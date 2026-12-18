@@ -227,7 +227,9 @@ def _generate_huggingface_review(
             text = (data.get("choices") or [{}])[0].get("message", {}).get("content")
             if text:
                 return str(text).strip()
-    except Exception:
+        logger.warning("HuggingFace request failed: status=%s body=%s", resp.status_code, resp.text[:300])
+    except Exception as exc:
+        logger.warning("HuggingFace request error: %s", exc)
         return None
     return None
 
