@@ -12,11 +12,11 @@ const healthEl = document.getElementById("health-status");
 
 healthCheck()
   .then(() => {
-    healthEl.className = "alert alert-success";
+    healthEl.className = "status-strip alert-success";
     healthEl.innerHTML = '<span class="status-dot status-dot-ok"></span> Backend is running and healthy.';
   })
   .catch(() => {
-    healthEl.className = "alert alert-error";
+    healthEl.className = "status-strip alert-error";
     healthEl.innerHTML =
       '<span class="status-dot status-dot-error"></span> Backend is not reachable. Make sure the backend server is running on <code>http://127.0.0.1:8000</code>.';
   });

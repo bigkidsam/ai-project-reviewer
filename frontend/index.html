@@ -95,15 +95,27 @@
       </div>
     </section>
 
-    <!-- Backend Health Strip -->
-    <div class="section" data-animate style="margin-top: 4px;">
-      <div class="alert alert-info" id="health-status">
-        <span class="spinner"></span>&nbsp; Checking backend status…
+    <!-- Capabilities Strip -->
+    <section class="capabilities-strip" data-animate>
+      <div class="cap-item">
+        <div class="cap-num">01 · DETERMINISTIC</div>
+        <div class="cap-title">Multi-Tool Static Audit</div>
+        <div class="cap-desc">Runs Radon, Bandit, Semgrep, and Pylint across repository files with exact file:line citations.</div>
       </div>
-    </div>
+      <div class="cap-item">
+        <div class="cap-num">02 · MACHINE LEARNING</div>
+        <div class="cap-title">Trained Quality Tiering</div>
+        <div class="cap-desc">Predicts repository health across 4 quality tiers using extracted AST and complexity profiles.</div>
+      </div>
+      <div class="cap-item">
+        <div class="cap-num">03 · VERIFIED AI</div>
+        <div class="cap-title">Grounded Follow-Up Q&amp;A</div>
+        <div class="cap-desc">Synthesizes actionable patch order and answers questions strictly grounded in scanned telemetry.</div>
+      </div>
+    </section>
 
     <!-- Bento Workspace Grid -->
-    <section class="bento-grid section" data-animate>
+    <section class="bento-grid section" data-animate style="margin-top: 20px;">
       <!-- Recent Audits Feed -->
       <div class="card bento-card">
         <div class="card-header">
@@ -119,7 +131,7 @@
         </div>
       </div>
 
-      <!-- Right Stack: Telemetry + Quick Load + Architecture -->
+      <!-- Right Stack: Telemetry + Quick Load + Status -->
       <div class="bento-stack">
         <div class="card bento-card" style="overflow: hidden;">
           <div class="card-header">
@@ -163,8 +175,22 @@
             <p class="form-hint mt-2">Direct deep-link to any persisted SQLite audit.</p>
           </div>
         </div>
+
+        <div class="status-strip" id="health-status">
+          <span><span class="spinner"></span>&nbsp; Checking backend status…</span>
+        </div>
       </div>
     </section>
+
+    <footer class="site-footer">
+      <span>AI Project Reviewer · FastAPI, Python AST, Scikit-learn &amp; Cloud LLM</span>
+      <div style="display: flex; gap: 16px;">
+        <a href="/review.html">New Audit</a>
+        <a href="/history.html">History</a>
+        <a href="/about.html">Architecture</a>
+        <a href="/docs" target="_blank" rel="noreferrer">API Docs</a>
+      </div>
+    </footer>
   </main>
 
   <script type="module" src="/js/home.js"></script>
