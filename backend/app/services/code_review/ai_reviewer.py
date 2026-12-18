@@ -251,19 +251,62 @@ def _generate_huggingface_review(
     )
 
 
+def _list_groq_models(api_key: str) -> list[str]:
+    """Fetch available chat model IDs from Groq for automatic fallback."""
+    try:
+        import httpx
+
+        resp = httpx.get(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=httpx.Timeout(connect=5.0, read=10.0, write=5.0, pool=2.0),
+        )
+        if resp.status_code != 200:
+            return []
+        ids = [str(m.get("id", "")) for m in (resp.json().get("data") or []) if m.get("id")]
+        # Filter out audio/guard/moderation models
+        skip_terms = ("whisper", "guard", "tts", "orpheus", "safeguard")
+        return [mid for mid in ids if not any(t in mid.lower() for t in skip_terms)]
+    except Exception:
+        return []
+
+
 def _generate_groq_review(
     prompt: str,
     api_key: str,
     model: str,
 ) -> str | None:
-    """Query Groq OpenAI-compatible chat completions endpoint."""
-    return _post_openai_compatible_chat(
-        endpoint="https://api.groq.com/openai/v1/chat/completions",
-        api_key=api_key,
-        model=model,
-        prompt=prompt,
-        provider_name="Groq",
-    )
+    """Query Groq OpenAI-compatible chat completions endpoint with model fallback."""
+    candidates = [model, "llama-3.1-8b-instant", "openai/gpt-oss-20b", "qwen/qwen3-32b"]
+    tried: set[str] = set()
+    for candidate in candidates:
+        if not candidate or candidate in tried:
+            continue
+        tried.add(candidate)
+        res = _post_openai_compatible_chat(
+            endpoint="https://api.groq.com/openai/v1/chat/completions",
+            api_key=api_key,
+            model=candidate,
+            prompt=prompt,
+            provider_name="Groq",
+        )
+        if res:
+            return res
+
+    for candidate in _list_groq_models(api_key):
+        if candidate in tried:
+            continue
+        tried.add(candidate)
+        res = _post_openai_compatible_chat(
+            endpoint="https://api.groq.com/openai/v1/chat/completions",
+            api_key=api_key,
+            model=candidate,
+            prompt=prompt,
+            provider_name="Groq",
+        )
+        if res:
+            return res
+    return None
 
 
 def _generate_rule_based_review(
