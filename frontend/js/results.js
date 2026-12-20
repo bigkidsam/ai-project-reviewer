@@ -13,6 +13,7 @@ import {
   categoryColor,
   escapeHtml,
   truncate,
+  renderMarkdownHtml,
 } from "./utils.js";
 
 let fullReviewData = null;
@@ -462,7 +463,7 @@ function renderQaThread() {
       return `<div class="chat-msg chat-msg-user">${escapeHtml(msg.content)}</div>`;
     }
     const meta = msg.meta ? `<div class="chat-msg-meta">${escapeHtml(msg.meta)}</div>` : "";
-    return `<div class="chat-msg chat-msg-ai">${formatAiMessageHtml(msg.content)}${meta}</div>`;
+    return `<div class="chat-msg chat-msg-ai">${renderMarkdownHtml(msg.content)}${meta}</div>`;
   }).join("");
 
   thread.querySelectorAll(".chat-copy-code").forEach((btn) => {

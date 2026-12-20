@@ -494,13 +494,85 @@ def _scan_python_ast_bugs(tree: ast.AST, file_path: str) -> list[dict[str, objec
                     for d in (node.args.defaults + node.args.kw_defaults) if d is not None
                 )
                 if not has_auth:
-                    findings.append(_make_ast_finding(
-                        file_path, node.lineno, node.col_offset, "SEC004", "unauthenticated-mutating-route",
-                        (
-                            f"Mutating endpoint '{node.name}()' ({dec.func.attr.upper()} {route_path or ''}) "
-                            "has no user/auth dependency; also enforce record ownership (IDOR protection) across read/list/delete."
-                        ), "high",
-                    ))
+                    mutating_verbs = ("save", "create", "update", "delete", "upload", "review", "edit", "remove", "insert", "write")
+                    compute_verbs = ("predict", "forecast", "explain", "infer", "conformal", "shap")
+                    body_src = ast.unparse(node) if hasattr(ast, "unparse") else ""
+                    is_compute = (
+                        any(k in route_path.lower() or k in node.name.lower() for k in compute_verbs)
+                        and not any(v in route_path.lower() or v in node.name.lower() for v in mutating_verbs)
+                    )
+                    mutates_state = dec.func.attr in {"put", "delete", "patch"} or (
+                        not is_compute
+                        and (
+                            any(v in route_path.lower() or v in node.name.lower() for v in mutating_verbs)
+                            or any(tok in body_src for tok in (".add(", ".commit(", ".delete(", ".execute(", "[:] =", "write_text(", "write_bytes("))
+                        )
+                    )
+                    has_record_id = (
+                        dec.func.attr in {"put", "delete", "patch"}
+                        or "{" in route_path
+                        or '_id' in body_src
+                        or '.get("id")' in body_src
+                        or ".get('id')" in body_src
+                    )
+                    if mutates_state:
+                        idor_note = (
+                            "; also enforce record ownership (IDOR protection) across read/list/delete"
+                            if has_record_id
+                            else ""
+                        )
+                        findings.append(_make_ast_finding(
+                            file_path, node.lineno, node.col_offset, "SEC004", "unauthenticated-mutating-route",
+                            (
+                                f"Mutating endpoint '{node.name}()' ({dec.func.attr.upper()} {route_path or ''}) "
+                                f"has no user/auth dependency{idor_note}."
+                            ), "high",
+                        ))
+                    else:
+                        findings.append(_make_ast_finding(
+                            file_path, node.lineno, node.col_offset, "SEC004-INFO", "public-compute-endpoint",
+                            (
+                                f"Public endpoint '{node.name}()' ({dec.func.attr.upper()} {route_path or ''}) "
+                                "has no auth or rate-limit dependency; confirm public access is intentional and add rate limiting."
+                            ), "low",
+                        ))
+
+    # AI/ML-specific reproducibility & data-leakage checks
+    split_lines = [
+        node.lineno for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and _call_name(node).endswith("train_test_split")
+    ]
+    first_split_line = min(split_lines) if split_lines else None
+    ml_estimators = {
+        "RandomForestClassifier", "RandomForestRegressor",
+        "GradientBoostingClassifier", "GradientBoostingRegressor",
+        "KMeans", "LogisticRegression", "XGBClassifier",
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        cname = _call_name(node)
+        short_name = cname.split(".")[-1]
+        if short_name == "train_test_split" and not any(kw.arg == "random_state" for kw in node.keywords):
+            findings.append(_make_ast_finding(
+                file_path, node.lineno, node.col_offset, "ML001", "missing-random-state-split",
+                "train_test_split() without 'random_state=' produces non-reproducible evaluation splits.", "medium",
+            ))
+        elif short_name in ml_estimators and not any(kw.arg == "random_state" for kw in node.keywords):
+            findings.append(_make_ast_finding(
+                file_path, node.lineno, node.col_offset, "ML002", "missing-random-state-model",
+                f"{short_name}() without 'random_state=' makes model training non-reproducible.", "medium",
+            ))
+        elif short_name == "fit_transform" and first_split_line is not None and node.lineno < first_split_line:
+            findings.append(_make_ast_finding(
+                file_path, node.lineno, node.col_offset, "ML003", "potential-data-leakage",
+                "fit_transform() called before train_test_split() risks data leakage from validation/test sets.", "high",
+            ))
+        elif cname == "torch.load" and not any(kw.arg == "weights_only" for kw in node.keywords):
+            findings.append(_make_ast_finding(
+                file_path, node.lineno, node.col_offset, "ML004", "unsafe-torch-load",
+                "torch.load() without 'weights_only=True' uses pickle and can execute arbitrary code on untrusted checkpoints.", "high",
+            ))
 
     return findings
 

@@ -1,9 +1,11 @@
+import ast
 from .ai_reviewer import generate_ai_review
 from .fix_suggester import generate_fix_suggestions
 from .github_fetcher import cleanup_repo_dir, fetch_repository_bundle
 from .metrics import calculate_metrics
 from ..scoring import calculate_scorecard
 from .static_analysis import analyze_code_file, analyze_python_file
+from .verifier import classify_project_type, verify_and_deduplicate_findings
 from ...models.review import ReviewResponse
 from ...training.model_predictor import predict_quality_details, predict_quality_label
 
@@ -29,13 +31,31 @@ def _dump_review_response(review_data: dict[str, object]) -> dict[str, object]:
     return response.dict()
 
 
+def _enclosing_function_bounds(lines: list[str], target_line: int, fpath: str) -> tuple[int, int] | None:
+    """Return (start_line, end_line) of the enclosing Python function so snippets never cut mid-function."""
+    if not fpath.lower().endswith(".py"):
+        return None
+    try:
+        tree = ast.parse("\n".join(lines))
+    except SyntaxError:
+        return None
+    best: tuple[int, int] | None = None
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            end_ln = getattr(node, "end_lineno", None) or node.lineno
+            if node.lineno <= target_line <= end_ln:
+                if best is None or (end_ln - node.lineno) < (best[1] - best[0]):
+                    best = (node.lineno, min(end_ln, node.lineno + 39))
+    return best
+
+
 def _extract_code_excerpts(
     files: list[dict[str, object]],
     findings: list[dict[str, object]],
     max_excerpts: int = 12,
     context_lines: int = 8,
 ) -> list[dict[str, object]]:
-    """Extract compact code snippets around the highest-severity findings."""
+    """Extract complete function or context-window snippets around the highest-severity findings."""
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
     prioritized = sorted(
         findings,
@@ -63,8 +83,12 @@ def _extract_code_excerpts(
         if not lines:
             continue
         seen.add((fpath, line))
-        start = max(1, line - context_lines)
-        end = min(len(lines), line + context_lines)
+        bounds = _enclosing_function_bounds(lines, line, fpath)
+        if bounds is not None:
+            start, end = bounds
+        else:
+            start = max(1, line - context_lines)
+            end = min(len(lines), line + context_lines)
         snippet = "\n".join(f"{ln}: {lines[ln - 1]}" for ln in range(start, end + 1))
         excerpts.append({
             "file": fpath,
@@ -167,12 +191,27 @@ def _execute_repository_review(repository: dict[str, object], repo_url: str, max
     metrics["total_code_files_fetched"] = len(files)
     metrics["skipped_files_before_limit"] = skipped_files
 
+    project_type = classify_project_type(repository_metadata, files)
+    repository_metadata["project_type"] = project_type
+    metrics["review_coverage"] = {
+        "project_type": project_type,
+        "total_code_files_fetched": len(files),
+        "total_files_analyzed": len(analyzed_files),
+        "skipped_or_unscanned": max(0, len(files) - len(analyzed_files)),
+    }
+
     issues = "\n".join(str(result.get("issues", "")) for result in results)
-    findings = [
+    raw_findings = [
         finding
         for result in results
         for finding in result.get("findings", [])
     ]
+    findings, verification_stats = verify_and_deduplicate_findings(
+        raw_findings,
+        files,
+        declared_dependencies=repository_metadata.get("declared_dependencies"),
+    )
+    metrics["verification_stats"] = verification_stats
 
     metrics["findings_count"] = len(findings)
     metrics["issues_text_len"] = len(issues)
@@ -241,12 +280,27 @@ def run_bundle_review(bundle: dict[str, object], max_files: int = 10) -> dict[st
     metrics["total_code_files_fetched"] = len(files)
     metrics["skipped_files_before_limit"] = skipped_files
 
+    project_type = classify_project_type(repository_metadata, files)
+    repository_metadata["project_type"] = project_type
+    metrics["review_coverage"] = {
+        "project_type": project_type,
+        "total_code_files_fetched": len(files),
+        "total_files_analyzed": len(analyzed_files),
+        "skipped_or_unscanned": max(0, len(files) - len(analyzed_files)),
+    }
+
     issues = "\n".join(str(result.get("issues", "")) for result in results)
-    findings = [
+    raw_findings = [
         finding
         for result in results
         for finding in result.get("findings", [])
     ]
+    findings, verification_stats = verify_and_deduplicate_findings(
+        raw_findings,
+        files,
+        declared_dependencies=repository_metadata.get("declared_dependencies"),
+    )
+    metrics["verification_stats"] = verification_stats
 
     metrics["findings_count"] = len(findings)
     metrics["issues_text_len"] = len(issues)

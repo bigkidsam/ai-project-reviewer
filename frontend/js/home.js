@@ -2,7 +2,7 @@
 import { renderNav } from "./nav.js";
 import { healthCheck, listReviewsApi, postReview, uploadReview, askReviewQuestion, postDirectChat } from "./api.js";
 import { getHistory, saveToHistory, saveFullReviewToStorage } from "./storage.js";
-import { escapeHtml, scoreColor, formatDate } from "./utils.js";
+import { escapeHtml, scoreColor, formatDate, renderMarkdownHtml } from "./utils.js";
 import { initScrollAnimations, animateCounter } from "./scroll-animations.js";
 
 renderNav("home");
@@ -106,17 +106,7 @@ const heroMaxFilesEl = document.getElementById("hero-max-files");
 const workspaceEl = document.getElementById("home-audit-workspace");
 
 function formatInlineReplyHtml(text) {
-  const parts = String(text || "").split(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g);
-  let html = "";
-  for (let i = 0; i < parts.length; i += 3) {
-    const prose = parts[i] || "";
-    if (prose) html += `<span>${escapeHtml(prose)}</span>`;
-    if (i + 2 < parts.length) {
-      const code = parts[i + 2] || "";
-      html += `<pre style="margin:8px 0;padding:10px 12px;border-radius:8px;overflow-x:auto;"><code>${escapeHtml(code)}</code></pre>`;
-    }
-  }
-  return html || escapeHtml(text || "");
+  return renderMarkdownHtml(text);
 }
 
 let activeReviewData = null;

@@ -2,7 +2,7 @@
 import { renderNav } from "./nav.js";
 import { listReviewsApi, postDirectChat, askReviewQuestion, postReview } from "./api.js";
 import { getHistory, saveToHistory, saveFullReviewToStorage } from "./storage.js";
-import { escapeHtml } from "./utils.js";
+import { escapeHtml, renderMarkdownHtml } from "./utils.js";
 
 renderNav("critique-ai");
 
@@ -18,17 +18,7 @@ const clearBtn = document.getElementById("chat-clear-btn");
 let messages = [];
 
 function formatChatHtml(text) {
-  const parts = String(text || "").split(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g);
-  let html = "";
-  for (let i = 0; i < parts.length; i += 3) {
-    const prose = parts[i] || "";
-    if (prose) html += `<span>${escapeHtml(prose)}</span>`;
-    if (i + 2 < parts.length) {
-      const code = parts[i + 2] || "";
-      html += `<pre style="margin:8px 0;padding:10px 12px;border-radius:8px;overflow-x:auto;"><code>${escapeHtml(code)}</code></pre>`;
-    }
-  }
-  return html || escapeHtml(text || "");
+  return renderMarkdownHtml(text);
 }
 
 function renderMessages(pending = false) {

@@ -1,7 +1,9 @@
 import ipaddress
+import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import stat
@@ -161,6 +163,53 @@ def get_code_files(repo_path: str) -> list[dict[str, str]]:
     return code_files
 
 
+def _extract_declared_dependencies(root: Path) -> tuple[list[str], list[str]]:
+    """Recursively parse dependency manifests (requirements*.txt, pyproject.toml, package.json, Pipfile)."""
+    declared: set[str] = set()
+    manifests: list[str] = []
+    req_line_re = re.compile(r"^\s*([A-Za-z0-9_.\-]+)")
+
+    for p in root.rglob("*"):
+        if not p.is_file() or any(_should_skip_dir(part) for part in p.relative_to(root).parts):
+            continue
+        name_lower = p.name.lower()
+        rel = p.relative_to(root).as_posix()
+
+        if name_lower.startswith("requirements") and name_lower.endswith(".txt"):
+            manifests.append(rel)
+            try:
+                for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith(("#", "-", "git+")):
+                        continue
+                    m = req_line_re.match(stripped)
+                    if m:
+                        declared.add(m.group(1).lower().replace("_", "-"))
+            except Exception:
+                continue
+        elif name_lower == "package.json":
+            manifests.append(rel)
+            try:
+                data = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
+                for sec in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+                    deps = data.get(sec)
+                    if isinstance(deps, dict):
+                        for pkg in deps:
+                            declared.add(str(pkg).lower())
+            except Exception:
+                continue
+        elif name_lower in {"pyproject.toml", "pipfile"}:
+            manifests.append(rel)
+            try:
+                text = p.read_text(encoding="utf-8", errors="ignore")
+                for m in re.finditer(r'["\']([A-Za-z0-9_.\-]+)(?:\[[^\]]+\])?(?:\s*[><=!~]=?[^"\']*)?["\']', text):
+                    declared.add(m.group(1).lower().replace("_", "-"))
+            except Exception:
+                continue
+
+    return sorted(declared), sorted(manifests)
+
+
 def get_repository_metadata(repo_path: str, code_files: list[dict[str, str]] | None = None) -> dict[str, object]:
     root = Path(repo_path)
     code_files = code_files if code_files is not None else get_code_files(repo_path)
@@ -197,6 +246,8 @@ def get_repository_metadata(repo_path: str, code_files: list[dict[str, str]] | N
         except Exception:
             readme_length = 0
 
+    declared_deps, dep_manifests = _extract_declared_dependencies(root)
+
     return {
         "name": root.name,
         "path": str(root),
@@ -204,8 +255,10 @@ def get_repository_metadata(repo_path: str, code_files: list[dict[str, str]] | N
         "readme_file": readme,
         "readme_length": readme_length,
         "has_docs": (root / "docs").exists() or (root / "documentation").exists(),
-        "has_pyproject": (root / "pyproject.toml").exists(),
-        "has_requirements": (root / "requirements.txt").exists(),
+        "has_pyproject": (root / "pyproject.toml").exists() or any(m.endswith("pyproject.toml") for m in dep_manifests),
+        "has_requirements": (root / "requirements.txt").exists() or any("requirements" in m for m in dep_manifests),
+        "declared_dependencies": declared_deps,
+        "dependency_manifests": dep_manifests,
         "has_tests": test_file_count > 0 or any((root / dirname).exists() for dirname in ("tests", "test")),
         "test_file_count": test_file_count,
         "has_backend": len(python_files) > 0,
