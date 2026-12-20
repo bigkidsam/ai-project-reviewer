@@ -1,20 +1,18 @@
+from contextlib import asynccontextmanager
+import logging
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pathlib import Path
-import logging
 
-from .logging_config import setup_logging
-from .core.config import settings
-
+from .api.auth import router as auth_router
 from .api.review import router as review_router
 from .api.upload import router as upload_router
-from .api.auth import router as auth_router
-
-
-from contextlib import asynccontextmanager
+from .core.config import settings
 from .db.session import init_db
+from .logging_config import setup_logging
 
 
 @asynccontextmanager
@@ -76,8 +74,15 @@ async def add_no_cache_headers(request, call_next):
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 FRONTEND_DIST = FRONTEND_DIR / "dist"
 SERVE_DIR = FRONTEND_DIST if FRONTEND_DIST.exists() else FRONTEND_DIR
-FRONTEND_INDEX = (FRONTEND_DIST / "index.html") if (FRONTEND_DIST / "index.html").exists() else (FRONTEND_DIR / "index.html")
-FRONTEND_LOGIN = (FRONTEND_DIST / "login.html") if (FRONTEND_DIST / "login.html").exists() else (FRONTEND_DIR / "login.html")
+
+
+def _frontend_file(name: str) -> Path:
+    dist_file = FRONTEND_DIST / name
+    return dist_file if dist_file.exists() else FRONTEND_DIR / name
+
+
+FRONTEND_INDEX = _frontend_file("index.html")
+FRONTEND_LOGIN = _frontend_file("login.html")
 
 # Mount static frontend directories
 if FRONTEND_DIR.exists():

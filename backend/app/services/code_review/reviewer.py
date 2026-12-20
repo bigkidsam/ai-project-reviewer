@@ -1,6 +1,6 @@
 from .ai_reviewer import generate_ai_review
 from .fix_suggester import generate_fix_suggestions
-from .github_fetcher import fetch_repository_bundle
+from .github_fetcher import cleanup_repo_dir, fetch_repository_bundle
 from .metrics import calculate_metrics
 from ..scoring import calculate_scorecard
 from .static_analysis import analyze_code_file, analyze_python_file
@@ -10,7 +10,8 @@ from ...training.model_predictor import predict_quality_details, predict_quality
 SUPPORTED_EXTENSIONS = {
     ".py", ".js", ".jsx", ".ts", ".tsx",
     ".html", ".css", ".json", ".yaml", ".yml",
-    ".go", ".java", ".rs", ".cpp", ".c", ".h", ".md"
+    ".go", ".java", ".rs", ".cpp", ".cc", ".c", ".h", ".hpp",
+    ".cs", ".rb", ".php", ".kt", ".swift", ".sql", ".md",
 }
 
 
@@ -31,8 +32,8 @@ def _dump_review_response(review_data: dict[str, object]) -> dict[str, object]:
 def _extract_code_excerpts(
     files: list[dict[str, object]],
     findings: list[dict[str, object]],
-    max_excerpts: int = 5,
-    context_lines: int = 4,
+    max_excerpts: int = 12,
+    context_lines: int = 8,
 ) -> list[dict[str, object]]:
     """Extract compact code snippets around the highest-severity findings."""
     sev_rank = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -47,6 +48,7 @@ def _extract_code_excerpts(
         for key in (str(fd.get("relative_path") or ""), str(fd.get("file") or "")):
             if key:
                 content_by_path[key] = content
+                content_by_path[key.replace("\\", "/")] = content
 
     excerpts: list[dict[str, object]] = []
     seen: set[tuple[str, int]] = set()
@@ -57,7 +59,7 @@ def _extract_code_excerpts(
         line = int(f.get("line") or 1)
         if not fpath or (fpath, line) in seen:
             continue
-        lines = content_by_path.get(fpath)
+        lines = content_by_path.get(fpath) or content_by_path.get(fpath.replace("\\", "/"))
         if not lines:
             continue
         seen.add((fpath, line))
@@ -72,6 +74,38 @@ def _extract_code_excerpts(
             "snippet": snippet,
         })
     return excerpts
+
+
+def _extract_rag_chunks(
+    files: list[dict[str, object]],
+    max_chunks: int = 60,
+    chunk_lines: int = 60,
+) -> list[dict[str, str]]:
+    """Index full code files into line-numbered chunks for grounded RAG Q&A."""
+    priority_terms = ("api", "auth", "security", "review", "upload", "main", "app", "config", "model", "service", "route")
+
+    def _rank(fd: dict[str, object]) -> tuple[int, int]:
+        rel = str(fd.get("relative_path") or fd.get("file") or "").lower()
+        is_prio = 0 if any(t in rel for t in priority_terms) else 1
+        return (is_prio, len(rel))
+
+    chunks: list[dict[str, str]] = []
+    for fd in sorted(files, key=_rank):
+        if len(chunks) >= max_chunks:
+            break
+        rel = str(fd.get("relative_path") or fd.get("file") or "").replace("\\", "/")
+        if not rel or not _is_analyzable_file(rel):
+            continue
+        lines = str(fd.get("content", "")).splitlines()
+        if not lines:
+            continue
+        for start in range(0, len(lines), chunk_lines):
+            if len(chunks) >= max_chunks:
+                break
+            window = lines[start : start + chunk_lines]
+            numbered = "\n".join(f"{start + i + 1}: {ln}" for i, ln in enumerate(window))[:1500]
+            chunks.append({"file": rel, "content": numbered})
+    return chunks
 
 
 def _attach_ml_and_context(
@@ -91,11 +125,22 @@ def _attach_ml_and_context(
     excerpts = _extract_code_excerpts(files, findings)
     if excerpts:
         metrics["code_excerpts"] = excerpts
+    rag_chunks = _extract_rag_chunks(files)
+    if rag_chunks:
+        metrics["rag_chunks"] = rag_chunks
     return predicted_label
 
 
 def run_repository_review(repo_url: str, max_files: int = 10) -> dict[str, object]:
     repository = fetch_repository_bundle(repo_url)
+    repo_local_path = (repository.get("metadata") or {}).get("path") if isinstance(repository.get("metadata"), dict) else None
+    try:
+        return _execute_repository_review(repository=repository, repo_url=repo_url, max_files=max_files)
+    finally:
+        cleanup_repo_dir(repo_local_path)
+
+
+def _execute_repository_review(repository: dict[str, object], repo_url: str, max_files: int = 10) -> dict[str, object]:
     files = repository["files"]
     repository_metadata = repository["metadata"]
     results = []

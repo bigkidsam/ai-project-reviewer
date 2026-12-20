@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Critique AI — Grounded Engineering Assistant</title>
+  <meta name="description" content="Chat directly with Critique AI (Groq 120B) for general coding help or grounded Q&A on any audited repository." />
+  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="/css/animations.css" />
+</head>
+
+<body>
+  <nav class="nav" id="main-nav"></nav>
+
+  <main class="container page">
+    <div class="section" data-animate>
+      <div class="flex-between" style="flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
+        <div>
+          <h1 class="page-title" style="margin-bottom: 4px;">Critique AI</h1>
+          <p class="page-subtitle" style="margin: 0;">
+            Chat with Groq 120B directly, or attach a past repository audit for grounded file:line Q&amp;A.
+          </p>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <select id="chat-repo-context" class="form-select" style="width: auto; min-width: 220px; padding: 7px 12px; font-size: 0.82rem;">
+            <option value="">General Engineering AI (Groq 120B)</option>
+          </select>
+          <button type="button" id="chat-clear-btn" class="btn btn-ghost btn-sm">Clear Chat</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span class="verily-model-dot"></span>
+            <h2 id="chat-mode-title">General Engineering Assistant</h2>
+          </div>
+          <span class="badge badge-tool" id="chat-engine-badge">Groq 120B · Ready</span>
+        </div>
+        <div class="card-body">
+          <div class="preset-chips" style="margin-top: 0; margin-bottom: 14px;" id="chat-preset-chips">
+            <button type="button" class="preset-chip" data-q="What are the top 5 security vulnerabilities to check in a Python or Node backend?">Backend Security Checklist</button>
+            <button type="button" class="preset-chip" data-q="How do I fix path traversal and SSRF vulnerabilities safely?">Path Traversal &amp; SSRF Fix</button>
+            <button type="button" class="preset-chip" data-q="Explain how Critique's 95.16% ML model and Groq 120B work together.">How Critique Works</button>
+            <button type="button" class="preset-chip" data-q="Give me a clean pytest unit-test template for a FastAPI POST endpoint.">Pytest Template</button>
+          </div>
+
+          <div id="dedicated-chat-thread" class="chat-thread" style="min-height: 360px; max-height: 560px;">
+            <div class="chat-msg chat-msg-ai">
+              Hi! I am <strong>Critique AI (Groq 120B)</strong>. Ask me any coding, debugging, security, or architecture question — or select one of your audited repositories above for grounded <code>file:line</code> answers.
+            </div>
+          </div>
+
+          <form id="dedicated-chat-form" class="form-row" style="gap: 10px; margin-top: 12px;">
+            <input
+              type="text"
+              id="dedicated-chat-input"
+              class="form-input"
+              style="flex: 1;"
+              placeholder="Ask Critique AI (Groq 120B) anything…"
+              required
+            />
+            <button type="submit" class="btn btn-primary" id="dedicated-chat-send">Send ↑</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="/js/chat.js"></script>
+</body>
+
+</html>

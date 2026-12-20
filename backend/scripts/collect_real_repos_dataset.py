@@ -2,11 +2,13 @@ r"""Collect clean, deduplicated real GitHub repository telemetry for ML training
 
 Usage:
     .\.venv\Scripts\python.exe backend\scripts\collect_real_repos_dataset.py --limit 12
+    .\.venv\Scripts\python.exe backend\scripts\collect_real_repos_dataset.py --from-github --limit 200 --save-to-db
 """
 
 import argparse
 import os
 import sys
+import time
 from pathlib import Path
 
 os.environ["USE_EXTERNAL_LLM"] = "false"
@@ -15,13 +17,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+import httpx
 import pandas as pd
-from sklearn.model_selection import StratifiedKFold, cross_val_score
 
+from backend.app.core.config import settings
+from backend.app.services.code_review.github_fetcher import _force_rmtree
 from backend.app.services.code_review.reviewer import run_repository_review
 from backend.app.services.review_store import save_review_result
 from backend.app.training.data_loader import _flatten_metrics
-from backend.app.training.trainer import FEATURES, add_ratio_features, train_quality_classifier
+from backend.app.training.trainer import add_ratio_features, train_quality_classifier
 
 CURATED_REPOS = [
     # Clean / well-maintained small-to-medium Python & JS libraries
@@ -61,14 +65,72 @@ def _assign_clean_label(weighted_total: float | None, quality_score: float) -> s
     return "poor"
 
 
+def fetch_github_repos(limit: int, languages: list[str] | None = None) -> list[str]:
+    """Fetch balanced multi-language repository URLs across 4 star-range buckets."""
+    langs = languages or ["Python"]
+    buckets = ["stars:1000..50000", "stars:100..999", "stars:10..99", "stars:0..9"]
+    total_slots = len(langs) * len(buckets)
+    per_slot = max(1, (limit + total_slots - 1) // total_slots)
+    headers = {"Accept": "application/vnd.github+json"}
+    token = os.getenv("GITHUB_TOKEN", "")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    urls: list[str] = []
+    for lang in langs:
+        for star_q in buckets:
+            if len(urls) >= limit:
+                break
+            slot_count = 0
+            page = 1
+            while slot_count < per_slot and len(urls) < limit and page <= 3:
+                r = httpx.get(
+                    "https://api.github.com/search/repositories",
+                    params={
+                        "q": f"language:{lang} {star_q} fork:false",
+                        "per_page": min(100, per_slot - slot_count),
+                        "page": page,
+                    },
+                    headers=headers,
+                    timeout=15.0,
+                )
+                if r.status_code == 403:
+                    print(f"GitHub search rate-limited on {lang} {star_q}; waiting 15s...", flush=True)
+                    time.sleep(15)
+                    continue
+                if r.status_code != 200:
+                    print(f"GitHub search stopped for {lang} {star_q}: HTTP {r.status_code}", flush=True)
+                    break
+                items = r.json().get("items") or []
+                if not items:
+                    break
+                for item in items:
+                    html_url = item.get("html_url")
+                    if html_url and html_url not in urls:
+                        urls.append(html_url)
+                        slot_count += 1
+                        if slot_count >= per_slot or len(urls) >= limit:
+                            break
+                page += 1
+    return urls[:limit]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--limit", type=int, default=12, help="Number of curated repos to analyze")
+    parser.add_argument("--limit", type=int, default=12, help="Number of repos to analyze")
     parser.add_argument("--max-files", type=int, default=12, help="Max files analyzed per repo")
     parser.add_argument("--save-to-db", action="store_true", help="Also persist reviews to reviewer.db")
+    parser.add_argument("--from-github", action="store_true", help="Fetch balanced repos via GitHub Search API")
+    parser.add_argument(
+        "--languages",
+        type=str,
+        default="Python",
+        help="Comma-separated GitHub languages (e.g. JavaScript,TypeScript,Java,Go,C++)",
+    )
     args = parser.parse_args()
 
-    repos = CURATED_REPOS[: max(1, args.limit)]
+    langs = [l.strip() for l in args.languages.split(",") if l.strip()]
+    repos = fetch_github_repos(args.limit, languages=langs) if args.from_github else CURATED_REPOS[: max(1, args.limit)]
     rows: list[dict] = []
 
     for idx, url in enumerate(repos, start=1):
@@ -91,6 +153,9 @@ def main() -> None:
             )
         except Exception as exc:
             print(f"    -> SKIPPED ({exc})", flush=True)
+        finally:
+            repo_dir = settings.temp_repos_dir / url.rstrip("/").split("/")[-1].removesuffix(".git")
+            _force_rmtree(repo_dir)
 
     if not rows:
         print("No repositories succeeded.")
@@ -107,7 +172,12 @@ def main() -> None:
             PROJECT_ROOT / "backend" / "review_results",
             PROJECT_ROOT / "backend" / "models" / "quality_model.joblib",
         )
-        print("Retrained quality_model.joblib | samples:", res["sample_count"], "test_acc:", round(res["classification_report"]["accuracy"], 4))
+        print(
+            "Retrained quality_model.joblib | samples:",
+            res["sample_count"],
+            "test_acc:",
+            round(res["classification_report"]["accuracy"], 4),
+        )
 
 
 if __name__ == "__main__":

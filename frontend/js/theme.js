@@ -9,9 +9,7 @@ const STORAGE_KEY = "ai_reviewer_theme";
 export function getTheme() {
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored === "dark" || stored === "light") return stored;
-  // Fallback to OS preference
-  if (window.matchMedia?.("(prefers-color-scheme: light)").matches) return "light";
-  return "dark";
+  return "light";
 }
 
 /**

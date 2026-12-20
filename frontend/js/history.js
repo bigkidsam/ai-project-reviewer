@@ -165,7 +165,9 @@ clearBtn.addEventListener("click", async () => {
     for (const item of currentHistory) {
       try {
         await deleteReviewApi(item.review_id);
-      } catch {}
+      } catch (delErr) {
+        console.debug("Backend delete skipped:", delErr);
+      }
     }
     loadHistory();
   }

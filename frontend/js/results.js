@@ -86,6 +86,7 @@ function renderResults(data) {
 
   const renderSteps = [
     { name: "Header", fn: () => renderHeader(data) },
+    { name: "VerilyRiskOverview", fn: () => renderVerilyRiskOverview(data) },
     { name: "Readiness", fn: () => renderReadinessMatcher(data) },
     { name: "AuditDelta", fn: () => renderAuditDelta(data) },
     { name: "Scorecard", fn: () => renderScorecard(data.scorecard) },
@@ -114,8 +115,60 @@ function renderResults(data) {
   requestAnimationFrame(() => {
     try {
       initScrollAnimations();
-    } catch (e) {}
+    } catch (e) {
+      console.debug("Scroll animation init skipped:", e);
+    }
   });
+}
+
+function renderVerilyRiskOverview(data) {
+  const el = document.getElementById("verily-risk-overview");
+  if (!el || !data) return;
+  const sc = data.scorecard || {};
+  const m = data.metrics || {};
+  const total = Math.round(Number(sc.weighted_total ?? 0));
+  const tier = String(m.predicted_quality_label || sc.overall_label || "moderate").toLowerCase();
+  const sev = m.severity_counts || {};
+  const critHigh = Number(sev.critical || 0) + Number(sev.high || 0);
+  const medium = Number(sev.medium || 0);
+  const low = Number(sev.low || 0);
+
+  let cardCls = "";
+  let statusText = "Medium Risk · Needs Review";
+  let dotColor = "#f59e0b";
+  if (tier === "good" || tier === "excellent" || total >= 75) {
+    cardCls = "risk-good";
+    statusText = tier === "excellent" ? "Excellent · Production Ready" : "Good · Healthy Codebase";
+    dotColor = "#10b981";
+  } else if (tier === "poor" || total < 45) {
+    cardCls = "risk-high";
+    statusText = "High Risk · Immediate Triage";
+    dotColor = "#ef4444";
+  }
+
+  const filesCount = Number(m.total_files_analyzed || (data.analyzed_files || []).length || 0);
+  const conf = m.model_confidence != null ? ` · ${Math.round(Number(m.model_confidence) * 100)}% ML confidence` : "";
+
+  el.innerHTML = `
+    <div class="verily-risk-card ${cardCls}">
+      <div class="verily-risk-top">
+        <span class="verily-risk-pill">
+          <span style="width:8px;height:8px;border-radius:9999px;background:${dotColor};display:inline-block;"></span>
+          ${escapeHtml(statusText)}
+        </span>
+        <span style="font-family:var(--font-mono);font-size:0.7rem;letter-spacing:0.08em;color:var(--color-text-muted);">OVERALL AUDIT SCORE</span>
+      </div>
+      <div class="verily-risk-score">${total} <span>/ 100</span></div>
+      <p style="margin:8px 0 0;font-size:0.86rem;color:var(--color-text-secondary);line-height:1.55;">
+        Analyzed <strong>${filesCount}</strong> files with AST security rules &amp; 91.84%-accurate Stacking ML classifier (${escapeHtml(tier.toUpperCase())}${escapeHtml(conf)}).
+      </p>
+      <div class="verily-risk-counts">
+        <span>● ${critHigh} Critical / High</span>
+        <span>● ${medium} Worth Reviewing</span>
+        <span>● ${low} Low / Info</span>
+      </div>
+    </div>
+  `;
 }
 
 // ---- 1. Header ----
@@ -132,7 +185,7 @@ function renderHeader(data) {
   }
 
   const reviewIdEl = document.getElementById("review-id");
-  if (reviewIdEl) reviewIdEl.textContent = data.review_id || reviewId || "—";
+  if (reviewIdEl) reviewIdEl.textContent = data.review_id || "—";
 
   const reviewDateEl = document.getElementById("review-date");
   if (reviewDateEl) reviewDateEl.textContent = formatDate(data.created_at);
@@ -551,6 +604,55 @@ function renderFindings(findings) {
   }
 
   applyFindingFilters();
+  renderVerilyFindingsCards(allFindings);
+}
+
+function renderVerilyFindingsCards(findings) {
+  const container = document.getElementById("verily-findings-cards");
+  if (!container) return;
+  const sevRank = { critical: 0, high: 1, medium: 2, low: 3 };
+  const top = [...(findings || [])]
+    .sort((a, b) => (sevRank[(a.severity || "low").toLowerCase()] ?? 4) - (sevRank[(b.severity || "low").toLowerCase()] ?? 4))
+    .slice(0, 5);
+
+  if (top.length === 0) {
+    container.innerHTML = "";
+    return;
+  }
+
+  const dotColors = { critical: "#ef4444", high: "#f97316", medium: "#f59e0b", low: "#10b981" };
+  const labelMap = { critical: "Critical Risk", high: "High Risk", medium: "Worth Reviewing", low: "Looks Good / Info" };
+
+  container.innerHTML = top
+    .map((f) => {
+      const sev = String(f.severity || "low").toLowerCase();
+      const dot = dotColors[sev] || "#8e8a83";
+      const label = labelMap[sev] || sev;
+      const title = escapeHtml(f.symbol || f.code || "Code Finding");
+      const file = escapeHtml(String(f.file || "repository").replace(/^.*[\\/]temp_repos[\\/][^\\/]+[\\/]/, ""));
+      const line = f.line ? ` · Line ${escapeHtml(String(f.line))}` : "";
+      const msg = escapeHtml(f.message || "Issue detected by static analyzer.");
+      const tool = escapeHtml(f.tool || "analyzer");
+      return `
+        <div class="verily-finding-card">
+          <div>
+            <span class="verily-sev-pill">
+              <span style="width:7px;height:7px;border-radius:9999px;background:${dot};display:inline-block;"></span>
+              ${label}
+            </span>
+          </div>
+          <div>
+            <div class="verily-finding-title">${title}</div>
+            <div class="verily-finding-loc">@ ${file}${line} · ${tool}</div>
+            <div class="verily-why-box">
+              <div class="verily-box-label">WHY IT MATTERS</div>
+              <div>${msg}</div>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
 }
 
 function applyFindingFilters() {

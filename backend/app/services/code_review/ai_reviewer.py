@@ -81,6 +81,19 @@ def _select_mode_instruction(ml_diagnosis: dict) -> str:
     return mode
 
 
+_SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+
+def _prioritize_findings(findings: list[dict]) -> list[dict]:
+    return sorted(
+        findings,
+        key=lambda f: (
+            0 if str(f.get("tool", "")) == "ast-security" else 1,
+            _SEV_RANK.get(str(f.get("severity", "low")).lower(), 4),
+        ),
+    )
+
+
 def _build_llm_prompt(
     metrics: dict,
     issues_text: str,
@@ -94,9 +107,9 @@ def _build_llm_prompt(
     prompt_payload = {
         "repository": repository_metadata,
         "ml_diagnosis": ml_diagnosis,
-        "metrics": {k: v for k, v in metrics.items() if k != "code_excerpts"},
-        "code_excerpts": (metrics.get("code_excerpts") or [])[:5],
-        "top_findings": findings[:MAX_FINDINGS],
+        "metrics": {k: v for k, v in metrics.items() if k not in {"code_excerpts", "rag_chunks"}},
+        "code_excerpts": (metrics.get("code_excerpts") or [])[:10],
+        "top_findings": _prioritize_findings(findings)[:MAX_FINDINGS],
         "analyzer_output_preview": issues_text[:MAX_ISSUES_CHARS],
     }
 
@@ -123,6 +136,9 @@ AI REVIEW SUMMARY
 
 4. SECURITY & RELIABILITY HARDENING:
 (Actionable security, error-handling, and input-validation improvements.)
+
+5. PROJECTED IMPROVEMENT & BENEFITS:
+(Explain which 2-3 fixes will boost the score most and the concrete benefits: security, maintainability, production/hiring readiness.)
 
 5. TESTING & MAINTAINABILITY PLAN:
 (Concrete unit/integration tests and complexity-reduction steps.)
@@ -219,7 +235,7 @@ def _post_openai_compatible_chat(
             json={
                 "model": model,
                 "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 900,
+                "max_tokens": 1800,
                 "temperature": 0.2,
             },
             timeout=httpx.Timeout(connect=5.0, read=30.0, write=5.0, pool=2.0),
@@ -277,7 +293,7 @@ def _generate_groq_review(
     model: str,
 ) -> str | None:
     """Query Groq OpenAI-compatible chat completions endpoint with model fallback."""
-    candidates = [model, "llama-3.1-8b-instant", "openai/gpt-oss-20b", "qwen/qwen3-32b"]
+    candidates = [model, "openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b", "llama-3.1-8b-instant"]
     tried: set[str] = set()
     for candidate in candidates:
         if not candidate or candidate in tried:
@@ -598,6 +614,81 @@ def _verify_ai_response(answer: str, analyzed_files: list[str]) -> tuple[bool, l
     return ok, notes
 
 
+def _retrieve_rag_chunks(question: str, rag_chunks: list[dict], top_k: int = 5) -> list[dict]:
+    """Retrieve the most relevant line-numbered code chunks for the user's question."""
+    if not rag_chunks:
+        return []
+    import re
+    tokens = {t for t in re.findall(r"[a-zA-Z0-9_]{2,}", question.lower()) if t not in {"the", "and", "for", "with", "this", "that", "what", "how", "show", "code", "file"}}
+    scored: list[tuple[int, dict]] = []
+    for chunk in rag_chunks:
+        fpath = str(chunk.get("file", "")).lower()
+        content = str(chunk.get("content", "")).lower()
+        score = 0
+        for tok in tokens:
+            if tok in fpath:
+                score += 5
+            if tok in content:
+                score += 2
+        scored.append((score, chunk))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return [
+        {"file": c.get("file"), "code": str(c.get("content", ""))[:1100]}
+        for _, c in scored[:top_k]
+    ]
+
+
+def ask_general_question(
+    question: str,
+    messages: list[dict[str, str]] | None = None,
+) -> dict[str, object]:
+    """Answer a general software engineering or code-review question via the configured GenAI engine."""
+    history_lines = []
+    for msg in (messages or [])[-6:]:
+        role = str(msg.get("role", "user")).upper()
+        content = str(msg.get("content", "")).strip()
+        if content:
+            history_lines.append(f"{role}: {content[:600]}")
+    history_block = "\n".join(history_lines)
+
+    prompt = (
+        "You are Critique, a senior software engineer and application-security reviewer.\n"
+        "Answer clearly and concisely (~200 words of prose) with COMPLETE, executable code blocks (never truncate or leave '# TODO' placeholders).\n"
+        "SECURITY CODING STANDARDS:\n"
+        "- Path traversal: ALWAYS use Path.resolve() + Path.is_relative_to(base_dir); NEVER use str(path).startswith(...).\n"
+        "- SSRF: ALWAYS validate scheme (https only), resolve DNS via socket.getaddrinfo(), reject private/loopback/link-local/reserved IPs via ipaddress, disable redirects (allow_redirects=False), and set explicit timeouts.\n"
+        "- When proposing a security fix, include a short pytest regression test and how to verify it.\n"
+        "FACTUAL CRITIQUE ARCHITECTURE (cite ONLY these facts if asked how Critique works; never invent ONNX/gRPC/Prometheus):\n"
+        "- ML Classifier: Scikit-learn StackingClassifier (RandomForestClassifier + HistGradientBoostingClassifier + LogisticRegression) trained on 309 polyglot GitHub repos (95.16% test accuracy) using 25 static-analysis & metadata features (quality_model.joblib).\n"
+        "- Static & Security Analyzers: Python AST security/bug rules (SEC001-SEC006, BUG001-BUG004), Pylint, Bandit, Radon, and polyglot JS/TS/Java/Go/C++ heuristics.\n"
+        "- GenAI & RAG: Groq API (openai/gpt-oss-120b) grounded with severity-prioritized findings and 60-line code RAG chunks.\n"
+        "- Stack: FastAPI backend + SQLite/SQLAlchemy + Vite frontend.\n"
+        "If the user wants a full repository audit, remind them they can paste a GitHub URL or drop a ZIP/code file here.\n\n"
+        + (f"Recent Conversation:\n{history_block}\n\n" if history_block else "")
+        + f"USER QUESTION: {question}"
+    )
+
+    if settings.use_local_llm and settings.local_llm_url:
+        local_ans = _generate_local_llm_review(prompt=prompt, url=settings.local_llm_url, model=settings.local_llm_model)
+        if local_ans:
+            return {"answer": local_ans, "engine": f"Local LLM ({settings.local_llm_model})"}
+
+    if settings.use_external_llm and settings.groq_api_key:
+        groq_ans = _generate_groq_review(prompt=prompt, api_key=settings.groq_api_key, model=settings.groq_model)
+        if groq_ans:
+            return {"answer": groq_ans, "engine": f"Groq ({settings.groq_model})"}
+
+    if settings.use_external_llm and settings.gemini_api_key:
+        gem_ans = _generate_gemini_review(prompt=prompt, api_key=settings.gemini_api_key, model=settings.gemini_model)
+        if gem_ans:
+            return {"answer": gem_ans, "engine": f"Gemini ({settings.gemini_model})"}
+
+    return {
+        "answer": "GenAI engine is currently offline. Paste a GitHub URL or upload a code file/ZIP to run static & ML analysis.",
+        "engine": "Offline Fallback",
+    }
+
+
 def ask_about_review(
     review_data: dict,
     question: str,
@@ -634,21 +725,29 @@ def ask_about_review(
         for f in analyzed_files
         if Path(str(f)).suffix.lower() in ext_lang_map
     })
+    prioritized_findings = _prioritize_findings(findings)
     compact_findings = [
         {
             "file": f.get("file"),
             "line": f.get("line"),
             "severity": f.get("severity"),
-            "message": str(f.get("message", ""))[:140],
+            "code": f.get("code"),
+            "message": str(f.get("message", ""))[:160],
         }
-        for f in findings[:10]
+        for f in prioritized_findings[:20]
     ]
+    q_lower = question.lower()
+    raw_excerpts = m.get("code_excerpts") or []
+    prioritized_excerpts = sorted(
+        raw_excerpts,
+        key=lambda e: 0 if Path(str(e.get("file") or "")).name.lower() in q_lower else 1,
+    )
     compact_excerpts = [
         {
             "file": e.get("file"),
-            "snippet": str(e.get("snippet", ""))[:350],
+            "snippet": str(e.get("snippet", ""))[:700],
         }
-        for e in (m.get("code_excerpts") or [])[:2]
+        for e in prioritized_excerpts[:8]
     ]
     scorecard_summary = {
         "weighted_total": sc.get("weighted_total"),
@@ -657,6 +756,7 @@ def ask_about_review(
             for k, v in (sc.get("categories") or {}).items()
         },
     }
+    rag_context = _retrieve_rag_chunks(question, m.get("rag_chunks") or [])
     qa_payload = {
         "project_name": repo_name,
         "detected_languages": detected_languages,
@@ -665,6 +765,7 @@ def ask_about_review(
         "analyzed_files": analyzed_files[:20],
         "top_findings": compact_findings,
         "code_excerpts": compact_excerpts,
+        "retrieved_code_context": rag_context,
         "repository_flags": {
             k: meta.get(k)
             for k in ("has_backend", "has_frontend", "has_tests", "has_docs", "has_ml_code", "has_ai_code")
@@ -678,7 +779,8 @@ def ask_about_review(
         "1. Answer ONLY what the user asked, directly and concisely (2-5 bullet points or 1-3 short sentences).\n"
         "2. Do NOT recite the full scorecard, all category scores, or unrelated metrics unless the user asks about scores.\n"
         "3. Note: a score of 0.0/100 means the LOWEST/WORST score (heavy penalty or missing), NEVER 'no issues'.\n"
-        "4. Cite ONLY facts present in the JSON below. If something asked about (e.g. a database, API, or library) is not visible in `analyzed_files`, `top_findings`, or `code_excerpts`, state that clearly instead of guessing.\n\n"
+        "4. Cite ONLY facts present in the JSON below. If something asked about (e.g. a database, API, or library) is not visible in `analyzed_files`, `top_findings`, or `code_excerpts`, state that clearly instead of guessing.\n"
+        "5. When proposing a security or architectural fix (e.g., adding auth to an endpoint), also note any required end-to-end follow-through (such as DB user ownership / IDOR checks on read, list, and delete) without inventing unverified file contents.\n\n"
         + (f"Recent Conversation:\n{history_block}\n\n" if history_block else "")
         + f"Project Context JSON:\n{_safe_json(qa_payload)}"
     )

@@ -9,14 +9,18 @@ function destroyExistingChart(canvasId, canvas, ChartClass) {
   if (activeCharts[canvasId]) {
     try {
       activeCharts[canvasId].destroy();
-    } catch (e) {}
+    } catch (e) {
+      console.debug("Chart destroy skipped:", e);
+    }
     delete activeCharts[canvasId];
   }
   if (ChartClass && typeof ChartClass.getChart === "function" && canvas) {
     try {
       const existing = ChartClass.getChart(canvas);
       if (existing) existing.destroy();
-    } catch (e) {}
+    } catch (e) {
+      console.debug("Existing chart cleanup skipped:", e);
+    }
   }
 }
 

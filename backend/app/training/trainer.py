@@ -3,7 +3,7 @@ from typing import Any
 
 import joblib
 from sklearn.ensemble import (
-    GradientBoostingClassifier,
+    HistGradientBoostingClassifier,
     RandomForestClassifier,
     StackingClassifier,
     VotingClassifier,
@@ -35,6 +35,13 @@ FEATURES = [
     "critical_high_ratio",
     "security_ratio",
     "avg_chars_per_finding",
+    "has_tests",
+    "test_file_count",
+    "has_readme",
+    "readme_length",
+    "has_docs",
+    "has_backend",
+    "has_frontend",
 ]
 
 
@@ -81,6 +88,11 @@ def train_quality_classifier(
     if df.empty:
         raise ValueError(f"No review result data found in database or directory: {results_dir}")
 
+    if "total_files_analyzed" in df.columns:
+        non_empty = df[df["total_files_analyzed"] > 0]
+        if not non_empty.empty:
+            df = non_empty
+
     df = add_ratio_features(df)
     features = [feature for feature in FEATURES if feature in df.columns]
     X = df[features]
@@ -109,16 +121,19 @@ def train_quality_classifier(
                 (
                     "rf",
                     RandomForestClassifier(
-                        max_depth=4,
-                        n_estimators=150,
+                        max_depth=10,
+                        min_samples_leaf=2,
+                        n_estimators=300,
+                        class_weight="balanced",
                         random_state=random_state,
                     ),
                 ),
                 (
                     "gb",
-                    GradientBoostingClassifier(
-                        n_estimators=100,
-                        max_depth=3,
+                    HistGradientBoostingClassifier(
+                        max_depth=6,
+                        learning_rate=0.05,
+                        max_iter=200,
                         random_state=random_state,
                     ),
                 ),
@@ -126,11 +141,16 @@ def train_quality_classifier(
                     "lr",
                     LogisticRegression(
                         max_iter=1000,
+                        class_weight="balanced",
                         random_state=random_state,
                     ),
                 ),
             ],
-            final_estimator=LogisticRegression(max_iter=1000, random_state=random_state),
+            final_estimator=LogisticRegression(
+                max_iter=1000,
+                class_weight="balanced",
+                random_state=random_state,
+            ),
             cv=cv_folds,
         )
         model = Pipeline([("scaler", StandardScaler()), ("classifier", stacker)])

@@ -1,26 +1,33 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
+import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import zipfile
 import tarfile
 import shutil
 
+logger = logging.getLogger(__name__)
+
 def _is_within_directory(directory: Path, target: Path) -> bool:
     try:
         directory = directory.resolve()
         target = target.resolve()
-        return str(target).startswith(str(directory))
+        return target.is_relative_to(directory)
     except Exception:
         return False
 
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
 MAX_EXTRACTED_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_ARCHIVE_FILES = 2000
 
 
 def _safe_extract_zip(z: zipfile.ZipFile, path: Path) -> None:
     total_bytes = 0
-    for member in z.infolist():
+    members = z.infolist()
+    if len(members) > MAX_ARCHIVE_FILES:
+        raise ValueError(f"Archive exceeds maximum allowed entry count ({MAX_ARCHIVE_FILES}).")
+    for member in members:
         member_path = path / member.filename
         if not _is_within_directory(path, member_path):
             raise ValueError("Archive contains files outside extraction dir")
@@ -37,7 +44,10 @@ def _safe_extract_zip(z: zipfile.ZipFile, path: Path) -> None:
 
 def _safe_extract_tar(t: tarfile.TarFile, path: Path) -> None:
     total_bytes = 0
-    for member in t.getmembers():
+    members = t.getmembers()
+    if len(members) > MAX_ARCHIVE_FILES:
+        raise ValueError(f"Archive exceeds maximum allowed entry count ({MAX_ARCHIVE_FILES}).")
+    for member in members:
         member_path = path / member.name
         if not _is_within_directory(path, member_path):
             raise ValueError("Archive contains files outside extraction dir")
@@ -107,6 +117,9 @@ def upload_repo(
 
     except HTTPException:
         raise
-    except Exception as exc:
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.warning("Archive upload failed: %s", exc)
+        raise HTTPException(status_code=400, detail="Invalid or unsupported repository archive.") from exc
 

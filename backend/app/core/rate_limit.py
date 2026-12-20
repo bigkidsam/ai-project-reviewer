@@ -23,6 +23,10 @@ class SlidingWindowRateLimiter:
         cutoff = now - self.window_seconds
 
         with self._lock:
+            if len(self._hits) > 512:
+                stale_ips = [ip for ip, q in self._hits.items() if not q or q[-1] <= cutoff]
+                for ip in stale_ips:
+                    del self._hits[ip]
             timestamps = self._hits[client_ip]
             while timestamps and timestamps[0] <= cutoff:
                 timestamps.popleft()

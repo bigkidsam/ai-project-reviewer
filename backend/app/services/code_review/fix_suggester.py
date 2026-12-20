@@ -43,29 +43,69 @@ def _rule_based_fix(finding: dict) -> dict[str, object] | None:
             tier="rule_based",
         )
 
-    if symbol == "missing-timeout" and "timeout=" not in current_line:
-        patched = f"{current_line.rstrip(')')}, timeout=10)" if ")" in current_line else current_line
+    if symbol in {"missing-timeout", "missing-http-timeout", "missing-subprocess-timeout"} and "timeout=" not in current_line:
+        patched = f"{current_line.rstrip(')')}, timeout=15)" if ")" in current_line else current_line
         return _build_suggestion(
             finding=finding,
             suggested_code=patched,
-            explanation="Network calls should define timeout to avoid hanging requests.",
+            explanation="Add an explicit timeout so network or subprocess calls cannot hang indefinitely.",
             confidence="high",
             tier="rule_based",
         )
 
-    if symbol in {"bare-except", "broad-exception-caught"}:
+    if symbol in {"bare-except", "broad-exception-caught", "swallowed-exception"}:
         return _build_suggestion(
             finding=finding,
-            suggested_code="except (ValueError, RuntimeError) as exc:",
-            explanation="Catch specific exception types rather than swallowing all exceptions.",
+            suggested_code="except (ValueError, RuntimeError) as exc:\n    logger.warning('Operation failed: %s', exc)",
+            explanation="Catch specific exception types and log failures rather than swallowing errors silently.",
             confidence="high",
             tier="rule_based",
         )
-    if symbol in {"eval-used", "exec-used"} or str(finding.get("code", "")) == "JS-EVAL":
+    if symbol in {"eval-used", "exec-used", "arbitrary-code-exec"} or str(finding.get("code", "")) == "JS-EVAL":
         return _build_suggestion(
             finding=finding,
-            suggested_code="ast.literal_eval(expr)  # or JSON.parse(str)",
+            suggested_code="ast.literal_eval(expr)  # or json.loads(expr)",
             explanation="Avoid dynamic code execution with eval()/exec(); use safe structured parsing.",
+            confidence="high",
+            tier="rule_based",
+        )
+    if symbol == "shell-injection":
+        return _build_suggestion(
+            finding=finding,
+            suggested_code="subprocess.run(['cmd', arg], shell=False, check=True, timeout=15)",
+            explanation="Pass an argument list with shell=False and a timeout to prevent command injection.",
+            confidence="high",
+            tier="rule_based",
+        )
+    if symbol == "sql-injection":
+        return _build_suggestion(
+            finding=finding,
+            suggested_code='cursor.execute("SELECT * FROM items WHERE id = ?", (item_id,))',
+            explanation="Use parameterized SQL queries instead of f-strings or string concatenation.",
+            confidence="high",
+            tier="rule_based",
+        )
+    if symbol == "unauthenticated-mutating-route":
+        return _build_suggestion(
+            finding=finding,
+            suggested_code="current_user: UserRecord = Depends(get_current_user)  # + check record.user_id == current_user.id",
+            explanation="Require an authenticated user dependency and verify record ownership (IDOR protection).",
+            confidence="high",
+            tier="rule_based",
+        )
+    if symbol == "unsafe-path-prefix-check":
+        return _build_suggestion(
+            finding=finding,
+            suggested_code="return target.resolve().is_relative_to(directory.resolve())",
+            explanation="Use Path.is_relative_to() on resolved paths instead of string prefix checks.",
+            confidence="high",
+            tier="rule_based",
+        )
+    if symbol == "exception-detail-leak":
+        return _build_suggestion(
+            finding=finding,
+            suggested_code='raise HTTPException(status_code=400, detail="Invalid request.") from exc',
+            explanation="Log internal exception details server-side and return a safe generic error to clients.",
             confidence="high",
             tier="rule_based",
         )
@@ -95,14 +135,14 @@ def _llm_style_placeholder(finding: dict) -> dict[str, object]:
 
 
 def generate_fix_suggestions(findings: list[dict]) -> list[dict[str, object]]:
-    suggestions: list[dict[str, object]] = []
+    rule_fixes: list[dict[str, object]] = []
+    other_fixes: list[dict[str, object]] = []
 
     for finding in findings:
         suggestion = _rule_based_fix(finding)
         if suggestion is not None:
-            suggestions.append(suggestion)
-            continue
+            rule_fixes.append(suggestion)
+        else:
+            other_fixes.append(_llm_style_placeholder(finding))
 
-        suggestions.append(_llm_style_placeholder(finding))
-
-    return suggestions
+    return rule_fixes + other_fixes

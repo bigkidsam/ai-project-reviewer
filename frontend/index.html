@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 
 <head>
   <meta charset="UTF-8" />
@@ -15,85 +15,62 @@
   <nav class="nav" id="main-nav"></nav>
 
   <main class="container page">
-    <!-- Asymmetric Editorial Hero + Live Audit Workbench -->
-    <section class="editorial-hero" data-animate>
-      <div>
-        <div class="editorial-kicker">
-          <span class="editorial-kicker-dot"></span>
-          AST STATIC ANALYSIS · ML TIER SCORING · CLOUD LLM
+    <!-- Verily-Style Centered AI Audit Prompt Canvas -->
+    <section class="verily-aura-hero verily-centered-hero" data-animate>
+      <div class="verily-hero-inner">
+        <div class="verily-hero-mark" aria-hidden="true">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/><line x1="19.07" y1="4.93" x2="4.93" y2="19.07"/></svg>
         </div>
-        <h1 class="editorial-title">
-          Codebase audits,<br />
-          <span class="editorial-title-muted">grounded in telemetry.</span>
+        <h1 class="editorial-title verily-hero-title">
+          What are we auditing today?
         </h1>
-        <p class="editorial-subtitle">
-          Drop any public GitHub URL or source archive to inspect cyclomatic complexity, security smells, ML quality
-          predictions, and verified fix paths.
+        <p class="verily-hero-sub">
+          Drop any code file (<code>.py</code>, <code>.js</code>, <code>.ts</code>, <code>.java</code>), ZIP archive, or GitHub URL — get an instant score, automatic code fixes, and grounded AI Q&amp;A.
         </p>
 
-        <div class="launcher-box">
+        <div class="verily-prompt-box" id="hero-drop-zone">
           <input
             type="text"
             id="hero-repo-input"
-            class="launcher-input"
-            placeholder="https://github.com/owner/repository"
-            aria-label="GitHub repository URL"
+            class="verily-prompt-input"
+            placeholder="Paste a GitHub URL, drop a code file / ZIP, or ask Critique AI anything…"
+            aria-label="GitHub repository URL or AI question"
           />
-          <button type="button" id="hero-launch-btn" class="btn btn-primary btn-lg">
-            Audit Repo →
-          </button>
+          <div class="verily-prompt-toolbar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="hero-upload-btn" class="verily-tool-pill" title="Upload code file or ZIP/TAR archive">+ Upload File / ZIP</button>
+              <input type="file" id="hero-file-input" accept=".zip,.tar,.tar.gz,.tgz,.py,.js,.jsx,.ts,.tsx,.java,.go,.rs,.cpp,.c,.h,.cs,.rb,.php,.kt,.swift,.sql,.html,.css" hidden />
+              <span class="verily-model-pill">
+                <span class="verily-model-dot"></span>
+                Groq 120B · 95.16% ML
+              </span>
+              <select id="hero-max-files" class="verily-tool-pill" aria-label="Max files to inspect" style="cursor:pointer;">
+                <option value="25" selected>25 files</option>
+                <option value="50">50 files</option>
+                <option value="10">10 files</option>
+              </select>
+            </div>
+            <button type="button" id="hero-launch-btn" class="verily-send-btn" title="Start Repository Audit" aria-label="Start Repository Audit">
+              ↑
+            </button>
+          </div>
         </div>
 
-        <div class="sample-row">
-          <span>Try sample:</span>
+        <div class="verily-chip-row">
           <button type="button" class="sample-chip" data-repo="https://github.com/psf/requests">
-            psf/requests
+            Audit psf/requests
           </button>
           <button type="button" class="sample-chip" data-repo="https://github.com/bigkidsam/ai-project-reviewer">
-            bigkidsam/ai-project-reviewer
+            Audit Critique Repo
           </button>
-          <a href="/review.html" class="sample-chip" style="text-decoration: none;">Upload ZIP</a>
-        </div>
-      </div>
-
-      <!-- Live Workbench Inspector -->
-      <div class="workbench-card" aria-label="Live pipeline preview">
-        <div class="workbench-chrome">
-          <div class="workbench-dots"><span></span><span></span><span></span></div>
-          <span>audit-pipeline.log</span>
-          <span class="workbench-stage-pill" id="workbench-stage">01 / AST PARSE</span>
-        </div>
-        <div class="workbench-body">
-          <div class="workbench-line">
-            <span>target.repo</span>
-            <span class="workbench-val" id="wb-repo">psf/requests</span>
-          </div>
-          <div class="workbench-line">
-            <span>analyzers.active</span>
-            <span class="workbench-val">radon · bandit · semgrep · pylint</span>
-          </div>
-          <div class="workbench-line">
-            <span>ml.classifier</span>
-            <span class="workbench-val" id="wb-ml">GOOD · 84.2% confidence</span>
-          </div>
-          <div class="workbench-line">
-            <span>llm.grounding</span>
-            <span class="workbench-val" id="wb-llm">ast.parse() verified · 0 hallucinations</span>
-          </div>
-          <div class="workbench-line">
-            <span>weighted.score</span>
-            <span class="workbench-val" id="wb-score" style="color: #10b981;">82.4 / 100</span>
-          </div>
-
-          <div class="workbench-bar" title="Severity distribution preview">
-            <div style="width: 4%; background: #ef4444;"></div>
-            <div style="width: 14%; background: #f59e0b;"></div>
-            <div style="width: 32%; background: #3b82f6;"></div>
-            <div style="width: 50%; background: #10b981;"></div>
-          </div>
+          <a href="/review.html" class="sample-chip" style="text-decoration: none;">Advanced Options</a>
+          <a href="/history.html" class="sample-chip" style="text-decoration: none;">View Past Audits</a>
         </div>
       </div>
     </section>
+
+    <!-- Inline Inspection & Model Reply Workspace (Zero Redirect) -->
+    <section id="home-audit-workspace" class="hidden" aria-live="polite"></section>
 
     <!-- Capabilities Strip -->
     <section class="capabilities-strip" data-animate>

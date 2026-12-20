@@ -55,7 +55,8 @@ export async function postReview(repoUrl, maxFiles) {
     });
   } catch (netErr) {
     throw new Error(
-      "Cannot connect to the backend server. Please check that the server is running and reachable."
+      "Cannot connect to the backend server. Please check that the server is running and reachable.",
+      { cause: netErr }
     );
   }
 
@@ -84,7 +85,8 @@ export async function uploadReview(file, maxFiles) {
     });
   } catch (netErr) {
     throw new Error(
-      "Cannot connect to the backend server. Please check that the server is running and reachable."
+      "Cannot connect to the backend server. Please check that the server is running and reachable.",
+      { cause: netErr }
     );
   }
 
@@ -101,6 +103,24 @@ export async function uploadReview(file, maxFiles) {
  * @param {string} question
  * @returns {Promise<{answer: string, engine: string}>}
  */
+export async function postDirectChat(question, messages = []) {
+  let resp;
+  try {
+    resp = await fetch(`${API_BASE}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, messages }),
+    });
+  } catch (netErr) {
+    throw new Error("Cannot connect to the backend server.", { cause: netErr });
+  }
+  if (!resp.ok) {
+    throw await handleResponseError(resp);
+  }
+  return resp.json();
+}
+
+
 export async function askReviewQuestion(reviewId, question, messages = []) {
   let resp;
   try {
@@ -110,7 +130,7 @@ export async function askReviewQuestion(reviewId, question, messages = []) {
       body: JSON.stringify({ question, messages }),
     });
   } catch (netErr) {
-    throw new Error("Cannot connect to the backend server.");
+    throw new Error("Cannot connect to the backend server.", { cause: netErr });
   }
 
   if (!resp.ok) {
@@ -132,7 +152,8 @@ export async function getReview(reviewId) {
     );
   } catch (netErr) {
     throw new Error(
-      "Cannot connect to the backend server. Please check that the server is running and reachable."
+      "Cannot connect to the backend server. Please check that the server is running and reachable.",
+      { cause: netErr }
     );
   }
 

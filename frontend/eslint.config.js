@@ -1,6 +1,9 @@
 import js from "@eslint/js";
 
 export default [
+    {
+        ignores: ["dist/**", "node_modules/**"],
+    },
     js.configs.recommended,
     {
         languageOptions: {
@@ -13,6 +16,20 @@ export default [
                 localStorage: "readonly",
                 fetch: "readonly",
                 Chart: "readonly",
+                navigator: "readonly",
+                setTimeout: "readonly",
+                clearTimeout: "readonly",
+                setInterval: "readonly",
+                clearInterval: "readonly",
+                requestAnimationFrame: "readonly",
+                URLSearchParams: "readonly",
+                FormData: "readonly",
+                Blob: "readonly",
+                URL: "readonly",
+                performance: "readonly",
+                IntersectionObserver: "readonly",
+                confirm: "readonly",
+                Event: "readonly",
             },
         },
         rules: {

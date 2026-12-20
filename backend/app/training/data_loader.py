@@ -76,7 +76,17 @@ def load_review_results_from_db(db: Session | None = None) -> pd.DataFrame:
             row["label"] = str(metrics.get("verified_label") or _quality_label(score_for_label))
             row["findings_count"] = len(record.findings or [])
             row["issues_text_len"] = len(str(record.issues or ""))
+            meta = record.repository_metadata or {}
+            row["has_tests"] = int(bool(meta.get("has_tests", False)))
+            row["test_file_count"] = int(meta.get("test_file_count", 0))
+            row["has_readme"] = int(bool(meta.get("has_readme", False)))
+            row["readme_length"] = int(meta.get("readme_length", 0))
+            row["has_docs"] = int(bool(meta.get("has_docs", False)))
+            row["has_backend"] = int(bool(meta.get("has_backend", False)))
+            row["has_frontend"] = int(bool(meta.get("has_frontend", False)))
             rows.append(row)
+            
+
 
         return pd.DataFrame(rows)
     except Exception:

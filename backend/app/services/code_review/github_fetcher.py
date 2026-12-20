@@ -1,9 +1,14 @@
+import ipaddress
 import logging
 import os
 from pathlib import Path
 import shutil
+import socket
 import stat
+import subprocess
 import time
+from urllib.parse import urlparse
+import uuid
 
 
 from git import GitCommandError
@@ -14,7 +19,11 @@ from ...core.config import settings
 logger = logging.getLogger(__name__)
 
 TEMP_DIR = settings.temp_repos_dir
-SUPPORTED_EXTENSIONS = {".py", ".js", ".ts", ".java"}
+SUPPORTED_EXTENSIONS = {
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".rs",
+    ".cpp", ".cc", ".c", ".h", ".hpp", ".cs", ".rb", ".php",
+    ".kt", ".swift", ".sql", ".html", ".css",
+}
 SKIP_DIRS = {
     ".git",
     ".github",
@@ -49,20 +58,34 @@ def _force_rmtree(path: Path) -> None:
             logger.warning("Could not cleanly remove directory %s: %s", path, exc)
 
 
+ALLOWED_GIT_HOSTS = {"github.com", "www.github.com", "gitlab.com", "bitbucket.org", "codeberg.org"}
+
+
+def _validate_repo_url(repo_url: str) -> None:
+    """Allow only public HTTPS Git hosts and reject private/loopback destinations (SSRF guard)."""
+    parsed = urlparse(repo_url.strip())
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("Only public https:// repository URLs are allowed.")
+    host = parsed.hostname.lower()
+    if host not in ALLOWED_GIT_HOSTS:
+        raise ValueError(f"Unsupported repository host '{host}'. Allowed: github.com, gitlab.com, bitbucket.org, codeberg.org.")
+    try:
+        for info in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                raise ValueError("Repository host resolves to a restricted network address.")
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve repository host '{host}'.") from exc
+
+
 def clone_repo(repo_url: str) -> str:
+    _validate_repo_url(repo_url)
     TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
     repo_name = repo_url.rstrip("/").split("/")[-1].removesuffix(".git")
-    repo_path = TEMP_DIR / repo_name
-
-    if repo_path.exists():
-        try:
-            repo = Repo(str(repo_path))
-            repo.remotes.origin.fetch(depth=1)
-            return str(repo_path)
-        except Exception:
-            logger.warning("Existing repo %s is invalid or fetch failed; removing for fresh clone", repo_name)
-            _force_rmtree(repo_path)
+    run_dir = TEMP_DIR / uuid.uuid4().hex[:10]
+    run_dir.mkdir(parents=True, exist_ok=True)
+    repo_path = run_dir / repo_name
 
     # Attempt clone with clean retries and exponential backoff
     max_attempts = 3
@@ -72,9 +95,16 @@ def clone_repo(repo_url: str) -> str:
     for attempt in range(1, max_attempts + 1):
         try:
             _force_rmtree(repo_path)
-            Repo.clone_from(repo_url, str(repo_path), depth=1)
+            subprocess.run(
+                ["git", "clone", "--depth", "1", repo_url, str(repo_path)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=True,
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            )
             return str(repo_path)
-        except GitCommandError as exc:
+        except (GitCommandError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             last_exc = exc
             logger.warning("Clone attempt %s failed for %s: %s", attempt, repo_url, exc)
             _force_rmtree(repo_path)
@@ -83,6 +113,7 @@ def clone_repo(repo_url: str) -> str:
             time.sleep(delay)
             delay *= 2
 
+    _force_rmtree(run_dir)
     raise RuntimeError(
         f"Could not clone repository '{repo_url}' after {max_attempts} attempts. "
         "Check your internet connection and make sure the repository URL is correct."
@@ -185,6 +216,18 @@ def get_repository_metadata(repo_path: str, code_files: list[dict[str, str]] | N
         "has_ai_code": has_ai_code,
         "has_novel_structure": has_novel_structure,
     }
+
+
+def cleanup_repo_dir(repo_path: str | Path | None) -> None:
+    """Remove a temporary cloned repository directory (and its per-run UUID parent)."""
+    if not repo_path:
+        return
+    target = Path(repo_path)
+    # Remove the UUID run_dir parent if it lives directly under TEMP_DIR
+    if target.parent.parent == TEMP_DIR:
+        _force_rmtree(target.parent)
+    else:
+        _force_rmtree(target)
 
 
 def fetch_repository(repo_url: str) -> list[dict[str, str]]:

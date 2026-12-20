@@ -19,6 +19,7 @@ def load_quality_model():
 def _build_feature_map(metrics: dict) -> dict[str, float]:
     severity = metrics.get("severity_counts", {}) or {}
     category = metrics.get("category_counts", {}) or {}
+    meta = metrics.get("repository_metadata") or {}
 
     base = {
         "severity_critical": float(severity.get("critical", 0)),
@@ -36,6 +37,13 @@ def _build_feature_map(metrics: dict) -> dict[str, float]:
         "issue_density_per_file": float(metrics.get("issue_density_per_file", 0)),
         "findings_count": float(metrics.get("findings_count", metrics.get("total_findings", 0))),
         "issues_text_len": float(metrics.get("issues_text_len", 0)),
+        "has_tests": float(bool(metrics.get("has_tests", meta.get("has_tests", False)))),
+        "test_file_count": float(metrics.get("test_file_count", meta.get("test_file_count", 0))),
+        "has_readme": float(bool(metrics.get("has_readme", meta.get("has_readme", False)))),
+        "readme_length": float(metrics.get("readme_length", meta.get("readme_length", 0))),
+        "has_docs": float(bool(metrics.get("has_docs", meta.get("has_docs", False)))),
+        "has_backend": float(bool(metrics.get("has_backend", meta.get("has_backend", False)))),
+        "has_frontend": float(bool(metrics.get("has_frontend", meta.get("has_frontend", False)))),
     }
     base.update(compute_ratio_features(base))
     return base

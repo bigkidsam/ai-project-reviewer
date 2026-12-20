@@ -31,16 +31,17 @@ def _find_project_root(file_path: str) -> Path:
     return path.parent
 
 
-def _run_subprocess(cmd: list[str], cwd: str | None = None) -> subprocess.CompletedProcess | None:
+def _run_subprocess(cmd: list[str], cwd: str | None = None, timeout: int = 30) -> subprocess.CompletedProcess | None:
     try:
         return subprocess.run(
             cmd,
             capture_output=True,
             text=True,
             cwd=cwd,
+            timeout=timeout,
             check=False,
         )
-    except FileNotFoundError:
+    except (FileNotFoundError, subprocess.TimeoutExpired):
         return None
 
 
@@ -384,12 +385,133 @@ def _run_semgrep(target_path: str, cwd: str | None = None) -> dict[str, object]:
     }
 
 
+def _call_name(node: ast.Call) -> str:
+    if isinstance(node.func, ast.Name):
+        return node.func.id
+    if isinstance(node.func, ast.Attribute):
+        parts = [node.func.attr]
+        cur = node.func.value
+        while isinstance(cur, ast.Attribute):
+            parts.append(cur.attr)
+            cur = cur.value
+        if isinstance(cur, ast.Name):
+            parts.append(cur.id)
+        return ".".join(reversed(parts))
+    return ""
+
+
+def _make_ast_finding(
+    file_path: str, line: int, col: int, code: str, symbol: str, message: str, severity: str
+) -> dict[str, object]:
+    return {
+        "file": file_path,
+        "line": line,
+        "column": col,
+        "code": code,
+        "symbol": symbol,
+        "message": message,
+        "severity": severity,
+        "tool": "ast-security",
+    }
+
+
+def _scan_python_ast_bugs(tree: ast.AST, file_path: str) -> list[dict[str, object]]:
+    """Detect common security vulnerabilities and logical bug patterns via Python AST."""
+    findings: list[dict[str, object]] = []
+    http_methods = {"get", "post", "put", "delete", "patch", "head"}
+    auth_skip_paths = ("/login", "/register", "/signup", "/token", "/health", "/auth", "/demo")
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = _call_name(node)
+            if name in {"eval", "exec"}:
+                findings.append(_make_ast_finding(
+                    file_path, node.lineno, node.col_offset, "SEC001", "arbitrary-code-exec",
+                    f"Avoid '{name}()' on untrusted input; arbitrary code execution risk.", "critical",
+                ))
+            elif name == "os.system" or (
+                name.startswith("subprocess.")
+                and any(kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True for kw in node.keywords)
+            ):
+                findings.append(_make_ast_finding(
+                    file_path, node.lineno, node.col_offset, "SEC002", "shell-injection",
+                    f"Command execution via '{name}' with shell=True risks command injection.", "high",
+                ))
+            elif name in {"subprocess.run", "subprocess.call", "subprocess.check_output"}:
+                if not any(kw.arg == "timeout" for kw in node.keywords):
+                    findings.append(_make_ast_finding(
+                        file_path, node.lineno, node.col_offset, "BUG003", "missing-subprocess-timeout",
+                        f"'{name}()' without 'timeout=' can hang a worker indefinitely.", "medium",
+                    ))
+            elif name.endswith(".execute") and node.args and isinstance(node.args[0], (ast.JoinedStr, ast.BinOp)):
+                findings.append(_make_ast_finding(
+                    file_path, node.lineno, node.col_offset, "SEC003", "sql-injection",
+                    "Dynamic string interpolation in '.execute()' risks SQL injection; use parameterized queries.", "high",
+                ))
+            elif any(name == f"requests.{m}" or name == f"httpx.{m}" for m in http_methods):
+                if not any(kw.arg == "timeout" for kw in node.keywords):
+                    findings.append(_make_ast_finding(
+                        file_path, node.lineno, node.col_offset, "BUG001", "missing-http-timeout",
+                        f"HTTP call '{name}()' without 'timeout=' can hang indefinitely.", "medium",
+                    ))
+            elif name.endswith(".startswith") and isinstance(node.func, ast.Attribute):
+                recv = node.func.value
+                if isinstance(recv, ast.Call) and _call_name(recv) == "str":
+                    findings.append(_make_ast_finding(
+                        file_path, node.lineno, node.col_offset, "SEC005", "unsafe-path-prefix-check",
+                        "Using 'str(...).startswith()' for path containment is unsafe; use Path.is_relative_to() or os.path.commonpath().", "high",
+                    ))
+            elif name == "HTTPException":
+                for kw in node.keywords:
+                    if kw.arg == "detail" and isinstance(kw.value, ast.Call) and _call_name(kw.value) == "str":
+                        findings.append(_make_ast_finding(
+                            file_path, node.lineno, node.col_offset, "SEC006", "exception-detail-leak",
+                            "Returning raw 'str(exc)' in HTTPException detail can leak internal paths and error details.", "medium",
+                        ))
+        elif isinstance(node, ast.ExceptHandler):
+            if node.type is None:
+                findings.append(_make_ast_finding(
+                    file_path, node.lineno, node.col_offset, "BUG002", "bare-except",
+                    "Bare 'except:' catches SystemExit/KeyboardInterrupt and hides real errors.", "medium",
+                ))
+            elif len(node.body) == 1 and isinstance(node.body[0], ast.Pass):
+                findings.append(_make_ast_finding(
+                    file_path, node.lineno, node.col_offset, "BUG004", "swallowed-exception",
+                    "Silent 'except ...: pass' swallows failures and hides operational errors.", "medium",
+                ))
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                if not isinstance(dec, ast.Call) or not isinstance(dec.func, ast.Attribute):
+                    continue
+                if dec.func.attr not in {"post", "put", "delete", "patch"}:
+                    continue
+                route_path = dec.args[0].value if dec.args and isinstance(dec.args[0], ast.Constant) and isinstance(dec.args[0].value, str) else ""
+                if any(p in route_path.lower() for p in auth_skip_paths):
+                    continue
+                has_auth = any(
+                    isinstance(d, ast.Call) and _call_name(d) == "Depends"
+                    and any(isinstance(a, ast.Name) and ("user" in a.id.lower() or "auth" in a.id.lower()) for a in d.args)
+                    for d in (node.args.defaults + node.args.kw_defaults) if d is not None
+                )
+                if not has_auth:
+                    findings.append(_make_ast_finding(
+                        file_path, node.lineno, node.col_offset, "SEC004", "unauthenticated-mutating-route",
+                        (
+                            f"Mutating endpoint '{node.name}()' ({dec.func.attr.upper()} {route_path or ''}) "
+                            "has no user/auth dependency; also enforce record ownership (IDOR protection) across read/list/delete."
+                        ), "high",
+                    ))
+
+    return findings
+
+
 def _analyze_with_ast(file_content: str, file_path: str | None = None) -> dict[str, object]:
+    target = file_path or "inline-content"
     try:
-        ast.parse(file_content)
+        tree = ast.parse(file_content)
     except SyntaxError as exc:
         finding = {
-            "file": file_path or "inline-content",
+            "file": target,
             "line": exc.lineno or 0,
             "column": exc.offset or 0,
             "code": "E999",
@@ -400,17 +522,23 @@ def _analyze_with_ast(file_content: str, file_path: str | None = None) -> dict[s
         }
 
         return {
-            "file": file_path or "inline-content",
+            "file": target,
             "issues": f"Syntax error on line {exc.lineno}: {exc.msg}",
             "findings": [finding],
             "tool": "ast",
             "error": None,
         }
 
+    findings = _scan_python_ast_bugs(tree, target)
+    issues_msg = (
+        f"Detected {len(findings)} AST security/logic finding(s)."
+        if findings
+        else "No syntax issues found. Install pylint for deeper analysis."
+    )
     return {
-        "file": file_path or "inline-content",
-        "issues": "No syntax issues found. Install pylint for deeper analysis.",
-        "findings": [],
+        "file": target,
+        "issues": issues_msg,
+        "findings": findings,
         "tool": "ast",
         "error": None,
     }

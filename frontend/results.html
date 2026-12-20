@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 
 <head>
   <meta charset="UTF-8" />
@@ -79,6 +79,35 @@
 
       <!-- PANEL 1: Overview & Scorecard -->
       <div class="workbench-panel active" id="panel-overview">
+        <div id="verily-risk-overview"></div>
+
+        <!-- Front & Center Grounded AI Q&A (Verily-style direct conversation) -->
+        <div class="section">
+          <div class="card">
+            <div class="card-header">
+              <h2>Ask Critique AI About This Project</h2>
+              <div style="display: flex; align-items: center; gap: var(--space-2);">
+                <span class="badge badge-tool" id="qa-engine-badge">Grounded Q&amp;A</span>
+                <button type="button" class="btn btn-ghost btn-xs" id="qa-clear-btn">Clear Chat</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="preset-chips" style="margin-top: 0; margin-bottom: var(--space-3);" id="qa-prompt-chips">
+                <button type="button" class="preset-chip" data-prompt="Explain the top critical/high issues and how to fix them">Top Critical/High Fixes</button>
+                <button type="button" class="preset-chip" data-prompt="How can I improve the architecture and security score?">Improve Score &amp; Security</button>
+                <button type="button" class="preset-chip" data-prompt="What unit and integration tests should I write first for this project?">Testing Plan</button>
+                <button type="button" class="preset-chip" data-prompt="Summarize this project's strengths and weaknesses for a viva or technical interview">Viva / Interview Summary</button>
+              </div>
+              <div id="qa-chat-thread" class="chat-thread hidden"></div>
+              <form id="qa-form" class="form-row" style="gap: var(--space-2);">
+                <input type="text" id="qa-input" class="form-input" style="flex: 1;"
+                  placeholder="Ask anything about this repository (bugs, security fixes, architecture)…" required />
+                <button type="submit" class="btn btn-primary" id="qa-submit-btn">Send ↑</button>
+              </form>
+            </div>
+          </div>
+        </div>
+
         <!-- Jobscan-Style Engineering & Stack Readiness Match -->
         <div class="section" id="readiness-section">
           <div class="card" id="readiness-matcher-card">
@@ -225,32 +254,6 @@
         <div class="section">
           <div class="card">
             <div class="card-header">
-              <h2>Ask Generative AI About This Project</h2>
-              <div style="display: flex; align-items: center; gap: var(--space-2);">
-                <span class="badge badge-tool" id="qa-engine-badge">Grounded Q&amp;A</span>
-                <button type="button" class="btn btn-ghost btn-xs" id="qa-clear-btn">Clear Chat</button>
-              </div>
-            </div>
-            <div class="card-body">
-              <div class="preset-chips" style="margin-top: 0; margin-bottom: var(--space-3);" id="qa-prompt-chips">
-                <button type="button" class="preset-chip" data-prompt="Explain the top critical/high issues and how to fix them">Top Critical/High Fixes</button>
-                <button type="button" class="preset-chip" data-prompt="How can I improve the architecture and security score?">Improve Score &amp; Security</button>
-                <button type="button" class="preset-chip" data-prompt="What unit and integration tests should I write first for this project?">Testing Plan</button>
-                <button type="button" class="preset-chip" data-prompt="Summarize this project's strengths and weaknesses for a viva or technical interview">Viva / Interview Summary</button>
-              </div>
-              <div id="qa-chat-thread" class="chat-thread hidden"></div>
-              <form id="qa-form" class="form-row" style="gap: var(--space-2);">
-                <input type="text" id="qa-input" class="form-input" style="flex: 1;"
-                  placeholder="Ask a follow-up question grounded in this uploaded project…" required />
-                <button type="submit" class="btn btn-primary" id="qa-submit-btn">Send</button>
-              </form>
-            </div>
-          </div>
-        </div>
-
-        <div class="section">
-          <div class="card">
-            <div class="card-header">
               <h2>Generative AI Executive Review</h2>
               <button class="btn btn-ghost btn-sm" id="copy-genai-btn" type="button">Copy Review</button>
             </div>
@@ -284,6 +287,7 @@
               </div>
             </div>
             <div class="card-body">
+              <div id="verily-findings-cards" class="verily-findings-stack"></div>
               <div class="table-wrap">
                 <table id="findings-table">
                   <thead>
@@ -320,6 +324,7 @@
               </div>
             </div>
             <div class="card-body">
+              <div id="verily-findings-cards" class="verily-findings-stack"></div>
               <div class="table-wrap">
                 <table id="fixes-table">
                   <thead>

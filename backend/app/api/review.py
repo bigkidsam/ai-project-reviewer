@@ -7,7 +7,7 @@ from ..core.rate_limit import ask_rate_limiter, review_rate_limiter
 from ..db.session import get_db
 from ..models.review import ReviewRequest
 from ..models.review import ReviewResponse
-from ..services.code_review.ai_reviewer import ask_about_review
+from ..services.code_review.ai_reviewer import ask_about_review, ask_general_question
 from ..services.code_review.reviewer import run_repository_review
 from ..services.review_store import delete_review_result
 from ..services.review_store import get_review_result
@@ -38,12 +38,27 @@ def review_repository(
 
 class ChatMessage(BaseModel):
     role: str = Field(..., min_length=1, max_length=20)
-    content: str = Field(..., min_length=1, max_length=2000)
+    content: str = Field(..., min_length=1, max_length=8000)
 
 
 class AskReviewRequest(BaseModel):
     question: str | None = Field(default=None, max_length=1000)
     messages: list[ChatMessage] | None = Field(default=None)
+
+
+@router.post("/chat")
+def general_ai_chat(
+    payload: AskReviewRequest,
+    request: Request,
+) -> dict[str, Any]:
+    ask_rate_limiter.check(request)
+    msgs = [m.model_dump() for m in (payload.messages or [])]
+    q = (payload.question or "").strip()
+    if not q and msgs:
+        q = msgs[-1]["content"].strip()
+    if len(q) < 2:
+        raise HTTPException(status_code=422, detail="Question must be at least 2 characters")
+    return ask_general_question(q, messages=msgs)
 
 
 @router.post("/review/{review_id}/ask")
